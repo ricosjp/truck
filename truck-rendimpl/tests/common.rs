@@ -174,6 +174,7 @@ pub fn init_device(instance: &Instance) -> DeviceHandler {
                 memory_hints: Default::default(),
                 trace: Default::default(),
                 experimental_features: ExperimentalFeatures::disabled(),
+                default_queue: Default::default(),
                 label: None,
             })
             .await
@@ -208,6 +209,7 @@ pub fn texture_descriptor(config: &RenderTextureConfig) -> TextureDescriptor<'st
         sample_count: 1,
         dimension: TextureDimension::D2,
         format: config.format,
+        texture_binding_view_dimension: None,
         view_formats: &[],
         usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
     }
