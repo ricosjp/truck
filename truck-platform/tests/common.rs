@@ -147,6 +147,7 @@ pub fn init_device(backends: Backends) -> DeviceHandler {
                 memory_hints: Default::default(),
                 experimental_features: ExperimentalFeatures::disabled(),
                 trace: Default::default(),
+                default_queue: Default::default(),
                 label: None,
             })
             .await

@@ -57,6 +57,7 @@ async fn init_default_device(
             required_limits: Limits::downlevel_webgl2_defaults(),
             label: None,
             trace: Default::default(),
+            default_queue: Default::default(),
             experimental_features: ExperimentalFeatures::disabled(),
         })
         .await
@@ -201,6 +202,7 @@ impl SceneDescriptor {
             dimension: TextureDimension::D2,
             format: render_texture.format,
             usage: TextureUsages::RENDER_ATTACHMENT,
+            texture_binding_view_dimension: None,
             view_formats: &[],
             label: None,
         })
@@ -219,6 +221,7 @@ impl SceneDescriptor {
             dimension: TextureDimension::D2,
             format: TextureFormat::Depth32Float,
             usage: TextureUsages::RENDER_ATTACHMENT,
+            texture_binding_view_dimension: None,
             view_formats: &[],
             label: None,
         })
@@ -368,6 +371,7 @@ impl Scene {
             sample_count: 1,
             dimension: TextureDimension::D2,
             format: config.format,
+            texture_binding_view_dimension: None,
             view_formats: &[],
             usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
         })
