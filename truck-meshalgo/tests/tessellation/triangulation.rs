@@ -165,3 +165,81 @@ fn robust_closed() {
         .remove_unused_attrs();
     assert_eq!(mesh.shell_condition(), ShellCondition::Closed);
 }
+
+#[test]
+fn three_sided_patch_is_meshed() {
+    // The side u = 0 of the patch collapses to the apex, where the surface has no normal: a
+    // three-sided patch, as found where fillets meet.
+    let apex = Point3::new(0.0, 0.0, 1.0);
+    let base = vec![
+        Point3::new(1.0, 0.0, 0.0),
+        Point3::new(1.0, 1.0, 0.0),
+        Point3::new(0.0, 1.0, 0.0),
+    ];
+    let knot_vecs = (KnotVec::bezier_knot(1), KnotVec::bezier_knot(2));
+    let surface = BSplineSurface::new(knot_vecs, vec![vec![apex; 3], base.clone()]);
+    let v = [apex, base[0], base[2]].map(builder::vertex);
+    let arc = BSplineCurve::new(KnotVec::bezier_knot(2), base);
+    let wire = wire![
+        builder::line(&v[0], &v[1]),
+        Edge::new(&v[1], &v[2], Curve::BSplineCurve(arc)),
+        builder::line(&v[2], &v[0]),
+    ];
+    let shell: Shell = vec![Face::new(vec![wire], Surface::BSplineSurface(surface))].into();
+    let mut mesh = shell.triangulation(0.01)[0].surface().unwrap();
+    assert!(!mesh.faces().is_empty());
+    let surface = shell[0].surface();
+    mesh.positions()
+        .iter()
+        .zip(mesh.uv_coords())
+        .for_each(|(p, uv)| assert!(surface.subs(uv.x, uv.y).distance(*p) < 0.01, "{uv:?}"));
+    assert!(mesh.normals().iter().all(|n| n.magnitude().near(&1.0)));
+    mesh.put_together_same_attrs(TOLERANCE * 50.0);
+}
+
+#[test]
+fn three_sided_patch_with_rounding_has_apex_normals() {
+    // As in `three_sided_patch_is_meshed`, but the control points of the collapsed side differ
+    // by rounding, as in files: the derivative along that side is not exactly zero.
+    let apex = Point3::new(0.0, 0.0, 1.0);
+    let rounding = 1.0e-13;
+    let collapsed = vec![
+        apex,
+        apex + Vector3::new(rounding, -rounding, 0.0),
+        apex + Vector3::new(-rounding, rounding, rounding),
+    ];
+    let base = vec![
+        Point3::new(1.0, 0.0, 0.0),
+        Point3::new(1.0, 1.0, 0.0),
+        Point3::new(0.0, 1.0, 0.0),
+    ];
+    let knot_vecs = (KnotVec::bezier_knot(1), KnotVec::bezier_knot(2));
+    let surface = BSplineSurface::new(knot_vecs, vec![collapsed, base.clone()]);
+    let v = [apex, base[0], base[2]].map(builder::vertex);
+    let arc = BSplineCurve::new(KnotVec::bezier_knot(2), base);
+    let wire = wire![
+        builder::line(&v[0], &v[1]),
+        Edge::new(&v[1], &v[2], Curve::BSplineCurve(arc)),
+        builder::line(&v[2], &v[0]),
+    ];
+    let shell: Shell = vec![Face::new(vec![wire], Surface::BSplineSurface(surface))].into();
+    let mesh = shell.triangulation(0.01)[0].surface().unwrap();
+    let surface = shell[0].surface();
+    // Each vertex normal is on the side of the surface normals inside its triangles.
+    for tri in mesh.faces().triangle_iter() {
+        let uv = tri
+            .iter()
+            .map(|v| mesh.uv_coords()[v.uv.unwrap()])
+            .sum::<Vector2>()
+            / 3.0;
+        let inside = surface.normal(uv.x, uv.y);
+        for v in tri {
+            let normal = mesh.normals()[v.nor.unwrap()];
+            assert!(
+                normal.dot(inside) > 0.0,
+                "{normal:?} at {:?}",
+                mesh.uv_coords()[v.uv.unwrap()]
+            );
+        }
+    }
+}

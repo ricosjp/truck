@@ -4,6 +4,7 @@ The version is of the bottom crate `truck-rendimpl`.
 
 ## Unreleased
 
+- Mesh the side of a surface that collapses to a point at that point, with finite normals.
 - Find the parameters of a point where a surface has no tangent plane, such as the apex of a three-sided patch, in `search_parameter` and `search_nearest_parameter` when the hint is on it.
 - Upgrade `cargo-doc`.
 - Fix some bugs reported on GitHub.

@@ -255,37 +255,50 @@ impl PolyBoundaryPiece {
             })
             .collect();
         bdry3d.push(bdry3d[0]);
-        let mut previous = None;
+        let mut previous: Option<SurfacePoint> = None;
         let mut vec = bdry3d
             .into_iter()
             .flat_map(|pt| {
-                let (mut u, mut v) = match sp(surface, pt, previous) {
+                let hint = previous.map(|p| (p.uv.x, p.uv.y));
+                let (mut u, mut v) = match sp(surface, pt, hint) {
                     Some(hint) => hint,
                     None => return vec![None],
                 };
-                if let (Some(up), Some((u0, _))) = (up, previous) {
+                if let (Some(up), Some((u0, _))) = (up, hint) {
                     u = get_mindiff(u, u0, up);
                 }
-                if let (Some(vp), Some((_, v0))) = (vp, previous) {
+                if let (Some(vp), Some((_, v0))) = (vp, hint) {
                     v = get_mindiff(v, v0, vp);
                 }
+                // From a point where a side of the surface collapses, the boundary first runs
+                // along that side, whose points are all at the previous point. A small
+                // derivative alone does not make a collapsed side: the parameter range may be
+                // long.
                 let res = (|| {
-                    if let Some((u0, v0)) = previous {
-                        if !u0.near(&u) && surface.uder(u0, v0).so_small() {
+                    if let Some(SurfacePoint { uv, point: pt0 }) = previous {
+                        let Point2 { x: u0, y: v0 } = uv;
+                        let is_collapsed = |uv: Point2| surface.subs(uv.x, uv.y).near(&pt0);
+                        if !u0.near(&u)
+                            && surface.uder(u0, v0).so_small()
+                            && is_collapsed(Point2::new(u, v0))
+                        {
                             return vec![
-                                Some((Point2::new(u, v0), pt).into()),
+                                Some((Point2::new(u, v0), pt0).into()),
                                 Some((Point2::new(u, v), pt).into()),
                             ];
-                        } else if !v0.near(&v) && surface.vder(u0, v0).so_small() {
+                        } else if !v0.near(&v)
+                            && surface.vder(u0, v0).so_small()
+                            && is_collapsed(Point2::new(u0, v))
+                        {
                             return vec![
-                                Some((Point2::new(u0, v), pt).into()),
+                                Some((Point2::new(u0, v), pt0).into()),
                                 Some((Point2::new(u, v), pt).into()),
                             ];
                         }
                     }
                     vec![Some((Point2::new(u, v), pt).into())]
                 })();
-                previous = Some((u, v));
+                previous = Some((Point2::new(u, v), pt).into());
                 res
             })
             .collect::<Option<Vec<SurfacePoint>>>()?;
@@ -638,7 +651,18 @@ fn triangulation_into_polymesh<'a>(
             };
             positions.push(point);
             uv_coords.push(Vector2::new(p.x, p.y));
-            normals.push(surface.normal(p.x, p.y));
+            let centroids = v
+                .out_edges()
+                .filter_map(|e| e.face().as_inner())
+                .map(|face| {
+                    let sum = face
+                        .positions()
+                        .iter()
+                        .fold(Vector2::zero(), |sum, q| sum + Vector2::new(q.x, q.y));
+                    Point2::from_vec(sum / 3.0)
+                })
+                .filter(|c| polyline.include(*c));
+            normals.push(normal_at(surface, Point2::new(p.x, p.y), centroids));
             (idx, i)
         })
         .collect();
@@ -665,6 +689,36 @@ fn triangulation_into_polymesh<'a>(
         },
         Faces::from_tri_and_quad_faces(tri_faces, Vec::new()),
     )
+}
+
+/// The normal of `surface` at `uv`, or, where `surface` has no tangent plane, as on a side that
+/// collapses to a point, the mean of its normals at `centroids`, the centroids of the triangles
+/// around `uv`. Never NaN: the zero vector where no normal is defined.
+fn normal_at(
+    surface: &impl ParametricSurface3D,
+    uv: Point2,
+    centroids: impl Iterator<Item = Point2>,
+) -> Vector3 {
+    let is_finite = |n: &Vector3| n.x.is_finite() && n.y.is_finite() && n.z.is_finite();
+    let normal = surface.normal(uv.x, uv.y);
+    // At a collapsed side, a derivative is zero up to rounding, and the normal computed from it
+    // is NaN or points anywhere.
+    let has_tangent_plane = !surface.uder(uv.x, uv.y).so_small()
+        && !surface.vder(uv.x, uv.y).so_small()
+        && is_finite(&normal);
+    if has_tangent_plane {
+        return normal;
+    }
+    let sum = centroids
+        .map(|c| surface.normal(c.x, c.y))
+        .filter(is_finite)
+        .fold(Vector3::zero(), |sum, n| sum + n);
+    match (sum.so_small(), is_finite(&normal)) {
+        (false, _) => sum.normalize(),
+        (true, true) => normal,
+        // No normal is defined around `uv`: the vertex is in no triangle of the mesh.
+        (true, false) => Vector3::zero(),
+    }
 }
 
 fn polyline_on_surface(
@@ -709,4 +763,68 @@ fn par_bench() {
         let _shell = shell_tessellation_single_thread(&shell, 0.01, by_search_parameter);
     });
     println!("{}ms", instant.elapsed().as_millis());
+}
+
+#[test]
+fn collapsed_side_points_are_at_the_apex() {
+    use truck_geometry::prelude::*;
+    // A three-sided patch: its side u = 0 collapses to the apex.
+    let apex = Point3::new(0.0, 0.0, 1.0);
+    let (a, b) = (Point3::new(1.0, 0.0, 0.0), Point3::new(0.0, 1.0, 0.0));
+    let knot_vecs = (KnotVec::bezier_knot(1), KnotVec::bezier_knot(1));
+    let surface = BSplineSurface::new(knot_vecs, vec![vec![apex, apex], vec![a, b]]);
+    // The boundary reaches the apex from `a`, at (1, 0), along v = 0, where the search puts the
+    // apex, and leaves it towards `b`, at (1, 1): it first runs along the collapsed side.
+    let wire = [vec![a, apex], vec![apex, b], vec![b, a]].map(PolylineCurve);
+    let sp = move |_: &BSplineSurface<Point3>, pt: Point3, _| {
+        [(apex, (0.0, 0.0)), (a, (1.0, 0.0)), (b, (1.0, 1.0))]
+            .into_iter()
+            .find(|(q, _)| q.near(&pt))
+            .map(|(_, uv)| uv)
+    };
+    let piece = PolyBoundaryPiece::try_new(&surface, wire.into_iter(), sp).unwrap();
+    assert!(piece.0.len() > 4);
+    piece
+        .0
+        .iter()
+        .for_each(|p| assert_near!(surface.subs(p.uv.x, p.uv.y), p.point));
+}
+
+#[test]
+fn stretched_side_is_not_collapsed() {
+    use truck_geometry::prelude::*;
+    // A square whose u range is so long that `uder` is tiny everywhere, although no side
+    // collapses.
+    let u_knots = KnotVec::from(vec![0.0, 0.0, 1.0e7, 1.0e7]);
+    let ctrl_pts = vec![
+        vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.0, 1.0, 0.0)],
+        vec![Point3::new(1.0, 0.0, 0.0), Point3::new(1.0, 1.0, 0.0)],
+    ];
+    let surface = BSplineSurface::new((u_knots, KnotVec::bezier_knot(1)), ctrl_pts);
+    // A triangle with a diagonal side, along which u and v change together.
+    let [a, b, c] = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)].map(|(x, y)| Point3::new(x, y, 0.0));
+    let wire = [vec![a, b], vec![b, c], vec![c, a]].map(PolylineCurve);
+    let sp = |surface: &BSplineSurface<Point3>, pt, hint| surface.search_parameter(pt, hint, 100);
+    let piece = PolyBoundaryPiece::try_new(&surface, wire.into_iter(), sp).unwrap();
+    piece
+        .0
+        .iter()
+        .for_each(|p| assert_near!(surface.subs(p.uv.x, p.uv.y), p.point));
+}
+
+#[test]
+fn normal_at_apex_without_triangles_is_not_nan() {
+    use truck_geometry::prelude::*;
+    let apex = Point3::new(0.0, 0.0, 1.0);
+    let (a, b) = (Point3::new(1.0, 0.0, 0.0), Point3::new(0.0, 1.0, 0.0));
+    let knot_vecs = (KnotVec::bezier_knot(1), KnotVec::bezier_knot(1));
+    let surface = BSplineSurface::new(knot_vecs, vec![vec![apex, apex], vec![a, b]]);
+    let apex_uv = Point2::new(0.0, 0.5);
+    assert!(surface.normal(apex_uv.x, apex_uv.y).x.is_nan());
+    // A vertex that is in no triangle of the mesh, such as a point inserted on a collapsed side.
+    let normal = normal_at(&surface, apex_uv, std::iter::empty());
+    assert!(normal.x.is_finite() && normal.y.is_finite() && normal.z.is_finite());
+    // With triangles, the normal is their mean.
+    let normal = normal_at(&surface, apex_uv, [Point2::new(0.5, 0.5)].into_iter());
+    assert_near!(normal, surface.normal(0.5, 0.5));
 }
