@@ -242,3 +242,30 @@ fn test_der_mn(
     };
     prop_assert!((der0 - der1).magnitude() < 0.01 * der0.magnitude());
 }
+
+#[test]
+fn search_parameter_at_collapsed_side() {
+    // The side u = 0 collapses to the apex, where the surface has no tangent plane: a three-sided
+    // patch, as found where fillets meet.
+    // At an apex off the axes, the jacobian is not exactly singular, and Newton's method steps far
+    // away from it.
+    for apex in [Point3::new(0.0, 0.0, 1.0), Point3::new(0.1, 0.2, 1.3)] {
+        let knot_vecs = (KnotVec::bezier_knot(1), KnotVec::bezier_knot(2));
+        let ctrl_pts = vec![
+            vec![apex; 3],
+            vec![
+                Point3::new(1.0, 0.0, 0.0),
+                Point3::new(1.0, 1.0, 0.0),
+                Point3::new(0.0, 1.0, 0.0),
+            ],
+        ];
+        let surface = BSplineSurface::new(knot_vecs, ctrl_pts);
+        for hint in [None, Some((0.0, 0.5)), Some((0.0, 0.7))] {
+            let (u, v) = surface.search_parameter(apex, hint, 100).unwrap();
+            assert_near!(surface.subs(u, v), apex);
+            let (u, v) = surface.search_nearest_parameter(apex, hint, 100).unwrap();
+            assert_near!(surface.subs(u, v), apex);
+            assert!((0.0..=1.0).contains(&v), "{v}");
+        }
+    }
+}
