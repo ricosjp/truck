@@ -99,7 +99,8 @@ impl SsnpVector for Vector3 {
     fn from_param((u, v): (f64, f64)) -> Self { Self::new(u, v, 0.0) }
 }
 
-/// Searches the parameter by Newton's method.
+/// Searches the parameter by Newton's method, from `hint`. A `hint` whose point is within
+/// `TOLERANCE` of `point` is returned when the method does not find a closer parameter.
 #[inline(always)]
 pub fn search_nearest_parameter<P, S>(
     surface: &S,
@@ -114,7 +115,20 @@ where
 {
     let function = move |param: P::Diff| SsnpVector::subs(surface, point, param);
     let res = newton::solve(function, P::Diff::from_param(hint), trials);
-    res.ok().map(P::Diff::into_param)
+    let found = res.ok().map(P::Diff::into_param);
+    // Where the surface has no tangent plane, as at the apex of a patch whose side collapses to
+    // a point, the jacobian is singular or nearly so: the solver gives up or steps far away, even
+    // from a hint on the point.
+    let hint_distance2 = surface.subs(hint.0, hint.1).distance2(point);
+    // Also false where the surface is not defined at `hint`, and the distance is NaN.
+    let is_hint_on_point = hint_distance2 < TOLERANCE2;
+    if !is_hint_on_point {
+        return found;
+    }
+    match found {
+        Some((u, v)) if surface.subs(u, v).distance2(point) <= hint_distance2 => found,
+        _ => Some(hint),
+    }
 }
 
 /// Vectors whose points returned by the surface that can be the target of [`search_parameter`].
@@ -163,7 +177,8 @@ impl SspVector for Vector3 {
     }
 }
 
-/// Searches the parameter by Newton's method.
+/// Searches the parameter by Newton's method, from `hint`. A `hint` whose point is `near` to
+/// `point` is returned when the method does not find one.
 #[inline(always)]
 pub fn search_parameter<P, S>(
     surface: &S,
@@ -178,12 +193,13 @@ where
 {
     let function = move |param: Vector2| SspVector::subs(surface, point, param);
     let res = newton::solve(function, hint.into(), trials);
-    res.ok().and_then(
-        |Vector2 { x: u, y: v }| match surface.subs(u, v).near(&point) {
-            true => Some((u, v)),
-            false => None,
-        },
-    )
+    let is_on_point = |(u, v): (f64, f64)| surface.subs(u, v).near(&point);
+    let found = res.ok().map(|Vector2 { x: u, y: v }| (u, v));
+    // As in `search_nearest_parameter`, a hint on the point is kept when the solver does not
+    // find it: the jacobian may be singular there.
+    found
+        .filter(|&uv| is_on_point(uv))
+        .or_else(|| Some(hint).filter(|&uv| is_on_point(uv)))
 }
 
 /// Searches the parameters of the intersection point of `surface` and `curve`.

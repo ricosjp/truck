@@ -82,3 +82,28 @@ fn test_der_mn(
     };
     prop_assert!((der0 - der1).magnitude() < 0.01 * der0.magnitude());
 }
+
+#[test]
+fn search_nearest_parameter_rejects_undefined_hint() {
+    // The weight of the corner (0, 0) is zero: the surface is not defined there.
+    let knot_vecs = (KnotVec::bezier_knot(1), KnotVec::bezier_knot(1));
+    let ctrl_pts = vec![
+        vec![
+            Vector4::new(0.0, 0.0, 0.0, 0.0),
+            Vector4::new(0.0, 1.0, 0.0, 1.0),
+        ],
+        vec![
+            Vector4::new(1.0, 0.0, 0.0, 1.0),
+            Vector4::new(1.0, 1.0, 0.0, 1.0),
+        ],
+    ];
+    let surface = NurbsSurface::new(BSplineSurface::new(knot_vecs, ctrl_pts));
+    let found = surface.search_nearest_parameter(Point3::new(0.0, 0.0, 1.0), (0.0, 0.0), 10);
+    if let Some((u, v)) = found {
+        let p = surface.subs(u, v);
+        assert!(
+            p.x.is_finite() && p.y.is_finite() && p.z.is_finite(),
+            "{found:?}"
+        );
+    }
+}
