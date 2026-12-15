@@ -4,6 +4,7 @@ The version is of the bottom crate `truck-rendimpl`.
 
 ## Unreleased
 
+- Leave a face unmeshed when a wire of its boundary is empty, instead of panicking, or refers to an edge that the shell lacks, instead of meshing it with a gap.
 - Fix the vertex and edge indices of a shell read from STEP when a vertex or an edge cannot be read, and skip the faces whose boundary, loop, edges or vertices cannot be read.
 - Upgrade `cargo-doc`.
 - Fix some bugs reported on GitHub.
