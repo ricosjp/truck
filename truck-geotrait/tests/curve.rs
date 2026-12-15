@@ -136,3 +136,75 @@ fn polycurve_intersection_point(
     let (p0, p1) = (poly0.subs(t0), poly1.subs(t1));
     prop_assert!(poly0.subs(t0).near(&p0) && poly1.subs(t1).near(&p1) && p0.near(&p1));
 }
+
+/// The parabola `scale` (t, t²), undefined (NaN) for `t` in `gap`, as a curve evaluated
+/// outside its domain.
+#[derive(Clone, Debug)]
+struct GappedParabola {
+    scale: f64,
+    gap: std::ops::Range<f64>,
+}
+
+impl ParametricCurve for GappedParabola {
+    type Point = Point2;
+    type Vector = Vector2;
+    fn subs(&self, t: f64) -> Point2 {
+        match self.gap.contains(&t) {
+            true => Point2::new(f64::NAN, f64::NAN),
+            false => Point2::new(t, t * t) * self.scale,
+        }
+    }
+    fn der(&self, _: f64) -> Vector2 { unreachable!("parameter_division only evaluates points") }
+    fn der2(&self, _: f64) -> Vector2 { unreachable!("parameter_division only evaluates points") }
+    fn der_n(&self, _: usize, _: f64) -> Vector2 {
+        unreachable!("parameter_division only evaluates points")
+    }
+}
+
+#[test]
+fn division_of_undefined_end_stops() {
+    let curve = GappedParabola {
+        scale: 1.0,
+        gap: 1.5..f64::INFINITY,
+    };
+    let (division, pts) = algo::curve::parameter_division(&curve, (0.0, 2.0), 0.01);
+    assert!(division.len() < 100, "{} division points", division.len());
+    assert!(pts.last().unwrap().x.is_nan());
+}
+
+#[test]
+fn division_shows_undefined_interior() {
+    let curve = GappedParabola {
+        scale: 1.0,
+        gap: 0.3..0.7,
+    };
+    let (division, pts) = algo::curve::parameter_division(&curve, (0.0, 1.0), 0.01);
+    assert!(division.len() < 100, "{} division points", division.len());
+    assert!(pts.iter().any(|p| p.x.is_nan()));
+}
+
+#[test]
+fn division_of_huge_curve_follows_it() {
+    let scale = 1.0e155;
+    let curve = GappedParabola {
+        scale,
+        gap: 0.0..0.0,
+    };
+    let tol = 1.0e-2 * scale;
+    let (division, _) = algo::curve::parameter_division(&curve, (0.0, 1.0), tol);
+    // Measured on the parabola of scale 1, since the squared distances overflow at this scale.
+    let unit = GappedParabola {
+        scale: 1.0,
+        ..curve
+    };
+    division.windows(2).for_each(|w| {
+        let chord = unit.subs(w[0]).midpoint(unit.subs(w[1]));
+        let distance = unit.subs((w[0] + w[1]) / 2.0).distance(chord);
+        assert!(
+            distance < 1.1e-2,
+            "{distance} between {} and {}",
+            w[0],
+            w[1]
+        );
+    });
+}

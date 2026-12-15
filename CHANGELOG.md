@@ -4,6 +4,7 @@ The version is of the bottom crate `truck-rendimpl`.
 
 ## Unreleased
 
+- Stop dividing the ranges of a curve that end where it evaluates to NaN or infinity in `truck_geotrait::algo::curve::parameter_division`, instead of recursing until memory runs out.
 - Upgrade `cargo-doc`.
 - Fix some bugs reported on GitHub.
 - Remove `compression` feature from `vtkio`.
