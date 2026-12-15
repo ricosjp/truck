@@ -70,6 +70,9 @@ where
 
 /// Creates the curve division
 ///
+/// A range that ends where `curve` evaluates to NaN or infinity is not divided further, so the
+/// result keeps the non-finite points that it found: callers can detect them.
+///
 /// # Panics
 ///
 /// `tol` must be greater than or equal to `TOLERANCE`.
@@ -85,6 +88,12 @@ where
         tol,
         100,
     )
+}
+
+/// Whether every coordinate of `point` is finite: NaN or infinite coordinates make the distance
+/// of `point` to itself NaN instead of 0.
+fn is_finite<P: MetricSpace<Metric = f64> + Copy>(point: &P) -> bool {
+    point.distance2(*point) == 0.0
 }
 
 fn sub_parameter_division<C>(
@@ -103,7 +112,11 @@ where
     let t = range.0 * (1.0 - p) + range.1 * p;
     let mid = ends.0 + (ends.1 - ends.0) * p;
     let dist2 = curve.subs(t).distance2(mid);
-    if dist2 < tol * tol || trials == 0 {
+    // A range that ends where the curve is undefined (NaN) or infinite stays so however small
+    // it gets: dividing it would only stop after 2^trials leaves. A range with defined ends is
+    // divided, so that an undefined point inside it shows up as the end of a smaller range.
+    let is_defined = is_finite(&ends.0) && is_finite(&ends.1);
+    if !is_defined || dist2 < tol * tol || trials == 0 {
         (vec![range.0, range.1], vec![ends.0, ends.1])
     } else {
         let mid_param = (range.0 + range.1) / 2.0;
