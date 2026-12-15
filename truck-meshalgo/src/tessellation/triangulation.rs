@@ -7,6 +7,7 @@ use array_macro::array;
 use handles::FixedVertexHandle;
 use itertools::Itertools;
 use rustc_hash::FxHashMap as HashMap;
+use std::borrow::Cow;
 
 #[cfg(not(target_arch = "wasm32"))]
 use rayon::prelude::*;
@@ -490,6 +491,42 @@ impl PolyBoundary {
             .unwrap_or(false)
     }
 
+    /// Whether `c` is included in the domain and at least `margin` away from every boundary
+    /// segment.
+    fn include_clear(&self, c: Point2, margin: f64) -> bool {
+        if !self.include(c) {
+            return false;
+        }
+        if margin <= 0.0 {
+            return true;
+        }
+        self.0
+            .iter()
+            .flat_map(|vec| vec.iter().circular_tuple_windows())
+            .all(|(p0, p1)| {
+                let (a, d) = (**p0 - c, **p1 - **p0);
+                let t = match d.magnitude2() > 0.0 {
+                    true => f64::clamp(-a.dot(d) / d.magnitude2(), 0.0, 1.0),
+                    false => 0.0,
+                };
+                (a + d * t).magnitude() >= margin
+            })
+    }
+
+    /// The boundary with its parameters multiplied by `scale`.
+    fn scaled(&self, scale: Vector2) -> Self {
+        let scaled = |p: &SurfacePoint| SurfacePoint {
+            point: p.point,
+            uv: Point2::new(p.x * scale.x, p.y * scale.y),
+        };
+        Self(
+            self.0
+                .iter()
+                .map(|vec| vec.iter().map(scaled).collect())
+                .collect(),
+        )
+    }
+
     /// Inserts points and adds constraint into triangulation.
     fn insert_to(
         &self,
@@ -548,31 +585,324 @@ fn spade_round(x: f64) -> f64 {
     }
 }
 
-/// Tessellates one surface trimmed by polyline.
+/// Tessellates one surface trimmed by polyline. A face whose grid `fill_straight` completes is
+/// first meshed without the completed points, and meshed again with them only if that mesh lies
+/// farther than `StraightFill::allowed` from the surface.
 fn trimming_tessellation<S>(surface: &S, polyboundary: &PolyBoundary, tol: f64) -> PolygonMesh
 where S: PreMeshableSurface {
-    let mut triangulation = Cdt::new();
-    let mut boundary_map = HashMap::<FixedVertexHandle, Point3>::default();
-    polyboundary.insert_to(&mut triangulation, &mut boundary_map);
-    insert_surface(&mut triangulation, surface, polyboundary, tol);
-    let mut mesh = triangulation_into_polymesh(
-        triangulation.vertices(),
-        triangulation.inner_faces(),
-        surface,
-        polyboundary,
-        &boundary_map,
-    );
+    let (udiv, vdiv) = division(surface, polyboundary, tol);
+    let fill = fill_straight(surface, (&udiv, &vdiv), tol);
+    let mesh = triangulate(surface, polyboundary, &Grid::new(udiv, vdiv));
+    let mut mesh = match fill {
+        Some(fill) if deviation(&mesh, surface) > fill.allowed => {
+            triangulate(surface, polyboundary, &fill.grid)
+        }
+        _ => mesh,
+    };
     mesh.make_face_compatible_to_normal();
     mesh
 }
 
-/// Inserts parameter divisions into triangulation.
-fn insert_surface(
-    triangulation: &mut Cdt,
-    surface: impl PreMeshableSurface,
+/// Triangulates the face of `surface` bounded by `polyboundary`, with the points of `grid` inside.
+fn triangulate(
+    surface: &impl PreMeshableSurface,
+    polyboundary: &PolyBoundary,
+    grid: &Grid,
+) -> PolygonMesh {
+    let boundary = match grid.scale == Vector2::new(1.0, 1.0) {
+        true => Cow::Borrowed(polyboundary),
+        false => Cow::Owned(polyboundary.scaled(grid.scale)),
+    };
+    let mut triangulation = Cdt::new();
+    let mut boundary_map = HashMap::<FixedVertexHandle, Point3>::default();
+    boundary.insert_to(&mut triangulation, &mut boundary_map);
+    insert_surface(&mut triangulation, grid, &boundary);
+    triangulation_into_polymesh(
+        triangulation.vertices(),
+        triangulation.inner_faces(),
+        surface,
+        &boundary,
+        &boundary_map,
+        grid.scale,
+    )
+}
+
+/// The parameter values of the points inserted inside a face.
+struct Grid {
+    udiv: Vec<f64>,
+    vdiv: Vec<f64>,
+    /// The factors by which the parameters are multiplied in the triangulation, where the
+    /// boundary and the points of the grid are compared.
+    scale: Vector2,
+    /// How far from the boundary, in the scaled parameters, a point must be to be inserted.
+    margin: f64,
+}
+
+impl Grid {
+    /// The grid `(udiv, vdiv)`, triangulated in its own parameters, whose points are inserted
+    /// wherever they are inside the face.
+    fn new(udiv: Vec<f64>, vdiv: Vec<f64>) -> Self {
+        Self {
+            udiv,
+            vdiv,
+            scale: Vector2::new(1.0, 1.0),
+            margin: 0.0,
+        }
+    }
+
+    /// The grid `(udiv, vdiv)`, triangulated in its parameters multiplied by `scale`, whose points
+    /// keep `MARGIN_TOLERANCES` times `tol` from the boundary there.
+    fn completed(udiv: Vec<f64>, vdiv: Vec<f64>, scale: Vector2, tol: f64) -> Self {
+        Self {
+            udiv,
+            vdiv,
+            scale,
+            margin: f64::max(MARGIN_TOLERANCES * tol, MIN_MARGIN),
+        }
+    }
+}
+
+/// A grid completed along the straight direction of a surface.
+struct StraightFill {
+    grid: Grid,
+    /// How far from the surface the triangles of a mesh may be before the grid is needed: the
+    /// tolerance, or the sagitta of the division across, if larger.
+    allowed: f64,
+}
+
+/// The grid `(udiv, vdiv)` of `surface`, completed if `parameter_division` divided a direction
+/// only at its two ends while the other has interior values. Such a surface is straight in that
+/// direction, as a cylinder is along its axis, and no point of the grid lies inside the face: the
+/// mesh is made of its boundary points alone, and a constrained Delaunay triangulation may fan
+/// triangles from one of them across the curvature. The straight direction is then split into
+/// equal steps as long in space as `straight_step` gives. The grid is not completed where the
+/// surface collapses to a point at one of its ends, as a disc does at its center, since points
+/// between them would make flat triangles there.
+///
+/// A completed grid is triangulated on parameters scaled to lengths in space, as the lengths
+/// along the axis of a cylinder against the angles around it: in the raw parameters, the
+/// Delaunay criterion would still fan triangles across many steps of the curvature. Its points
+/// keep twice the tolerance from the boundary: the boundary is a polyline up to the tolerance away
+/// from the edges, and a point closer to it would make thin triangles that fold over, or that are
+/// taken for outside the face and leave a hole in the mesh.
+fn fill_straight(
+    surface: &impl PreMeshableSurface,
+    (udiv, vdiv): (&[f64], &[f64]),
+    tol: f64,
+) -> Option<StraightFill> {
+    let collapses = |division: &[f64], curve: &dyn Fn(f64) -> Point3| {
+        longest_step(division, curve) <= TOLERANCE
+    };
+    let ucollapses = |u: &f64| collapses(vdiv, &|v| surface.subs(*u, v));
+    let vcollapses = |v: &f64| collapses(udiv, &|u| surface.subs(u, *v));
+    match (udiv.len(), vdiv.len()) {
+        (2, n) if n > 2 && !udiv.iter().any(ucollapses) => {
+            let split = split_straight(udiv, vdiv, |u, v| surface.subs(u, v), tol);
+            let scale = Vector2::new(split.straight_scale, split.across_scale);
+            Some(StraightFill {
+                grid: Grid::completed(split.division, vdiv.to_vec(), scale, tol),
+                allowed: split.allowed,
+            })
+        }
+        (n, 2) if n > 2 && !vdiv.iter().any(vcollapses) => {
+            let split = split_straight(vdiv, udiv, |v, u| surface.subs(u, v), tol);
+            let scale = Vector2::new(split.across_scale, split.straight_scale);
+            Some(StraightFill {
+                grid: Grid::completed(udiv.to_vec(), split.division, scale, tol),
+                allowed: split.allowed,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// A straight direction split into steps, with the lengths in space per unit of each parameter.
+struct StraightSplit {
+    division: Vec<f64>,
+    straight_scale: f64,
+    across_scale: f64,
+    /// The tolerance, or the sagitta of the division across, if larger.
+    allowed: f64,
+}
+
+/// Splits the two-value `straight` division of a surface whose point at the parameters
+/// `(straight, across)` is `point`, across which the division is `across`.
+fn split_straight(
+    straight: &[f64],
+    across: &[f64],
+    point: impl Fn(f64, f64) -> Point3,
+    tol: f64,
+) -> StraightSplit {
+    let middle = |div: &[f64]| (div[0] + div[div.len() - 1]) / 2.0;
+    let (s, c) = (middle(straight), middle(across));
+    let curve = |c| point(s, c);
+    let length = point(straight[0], c).distance(point(straight[1], c));
+    let step = straight_step(across, curve, tol);
+    let max_steps = usize::min(
+        MAX_STRAIGHT_STEPS_PER_STEP * (across.len() - 1),
+        MAX_GRID_POINTS / across.len(),
+    );
+    StraightSplit {
+        division: split(straight, length, step, max_steps),
+        straight_scale: per_parameter(length, straight),
+        across_scale: per_parameter(path_length(across, curve), across),
+        allowed: f64::max(tol, sagitta(across, curve)),
+    }
+}
+
+/// How many times the tolerance a point of a completed grid keeps from the boundary, in space.
+const MARGIN_TOLERANCES: f64 = 2.0;
+
+/// The smallest margin that a point of a completed grid keeps from the boundary, in the scaled
+/// parameters. `PolyBoundary::include` takes a point that close to the boundary for outside, so the
+/// centroid of a triangle between that point and the boundary must be farther.
+const MIN_MARGIN: f64 = 3.0 * TOLERANCE;
+
+/// The most steps into which a straight direction is split, per step of the division across.
+const MAX_STRAIGHT_STEPS_PER_STEP: usize = 64;
+
+/// The most points of a completed grid. Each is tested against the whole boundary.
+const MAX_GRID_POINTS: usize = 1 << 14;
+
+/// The length in space of the steps into which a straight direction is split, from the points of
+/// `curve` across that direction at the parameters of `division`: the longest step of `division`,
+/// or, if longer, the shortest of the steps along `curve` whose sagitta would reach `tol`. The
+/// second bound keeps the grid small where `division` is much finer than `tol` needs.
+fn straight_step(division: &[f64], curve: impl Fn(f64) -> Point3, tol: f64) -> f64 {
+    let longest = longest_step(division, &curve);
+    let tol_step = division
+        .windows(2)
+        .filter_map(|w| {
+            let (a, b) = (curve(w[0]), curve(w[1]));
+            let sagitta = curve((w[0] + w[1]) / 2.0).distance(a.midpoint(b));
+            // The sagitta of a short arc grows with the square of its chord.
+            (sagitta > 0.0).then(|| a.distance(b) * f64::sqrt(tol / sagitta))
+        })
+        .fold(f64::INFINITY, f64::min);
+    match tol_step.is_finite() {
+        true => longest.max(tol_step),
+        false => longest,
+    }
+}
+
+/// The largest distance between the point of `curve` in the middle of a step of `division` and
+/// the chord of that step.
+fn sagitta(division: &[f64], curve: impl Fn(f64) -> Point3) -> f64 {
+    division
+        .windows(2)
+        .map(|w| {
+            let chord = curve(w[0]).midpoint(curve(w[1]));
+            curve((w[0] + w[1]) / 2.0).distance(chord)
+        })
+        .fold(0.0, f64::max)
+}
+
+/// The largest distance between `surface` and the centroids and inner edge midpoints of the
+/// triangles of `mesh`, from the mean of the parameters of their vertices (`distance_to`). The
+/// edges on the boundary are left out: they follow the edges of the face.
+fn deviation(mesh: &PolygonMesh, surface: &impl ParametricSurface3D) -> f64 {
+    let (positions, uv_coords) = (mesh.positions(), mesh.uv_coords());
+    let distance = |vertices: &[StandardVertex]| {
+        let n = vertices.len() as f64;
+        let point = vertices
+            .iter()
+            .map(|v| positions[v.pos].to_vec())
+            .sum::<Vector3>()
+            / n;
+        let uv = vertices
+            .iter()
+            .filter_map(|v| v.uv)
+            .map(|i| uv_coords[i])
+            .sum::<Vector2>()
+            / n;
+        distance_to(surface, Point3::from_vec(point), uv)
+    };
+    let key = |a: &StandardVertex, b: &StandardVertex| (usize::min(a.pos, b.pos), a.pos.max(b.pos));
+    let mut edge_uses = HashMap::<(usize, usize), usize>::default();
+    mesh.faces().triangle_iter().for_each(|[a, b, c]| {
+        [(a, b), (b, c), (c, a)]
+            .into_iter()
+            .for_each(|(p, q)| *edge_uses.entry(key(&p, &q)).or_default() += 1)
+    });
+    let (edge_uses, distance) = (&edge_uses, &distance);
+    let centroids = mesh.faces().triangle_iter().map(|tri| distance(&tri));
+    let midpoints = mesh.faces().triangle_iter().flat_map(|[a, b, c]| {
+        [(a, b), (b, c), (c, a)]
+            .into_iter()
+            .filter(move |(p, q)| edge_uses[&key(p, q)] > 1)
+            .map(move |(p, q)| distance(&[p, q]))
+    });
+    centroids.chain(midpoints).fold(0.0, f64::max)
+}
+
+/// How many Gauss-Newton steps `distance_to` takes towards the foot of a point.
+const PROJECTION_STEPS: usize = 3;
+
+/// The distance between `point` and `surface`, measured along the normal of `surface` at the
+/// parameters reached from `uv` by `PROJECTION_STEPS` Gauss-Newton steps towards the foot of
+/// `point`. From `uv` alone, a point between two edges of a cone would be measured off the
+/// tangent plane at a point beside its foot, farther than it lies.
+fn distance_to(surface: &impl ParametricSurface3D, point: Point3, mut uv: Vector2) -> f64 {
+    for _ in 0..PROJECTION_STEPS {
+        let offset = point - surface.subs(uv.x, uv.y);
+        let (su, sv) = (surface.uder(uv.x, uv.y), surface.vder(uv.x, uv.y));
+        let (a, b, c) = (su.dot(su), su.dot(sv), sv.dot(sv));
+        let det = a * c - b * b;
+        if det.is_nan() || det <= 0.0 {
+            break;
+        }
+        let (p, q) = (su.dot(offset), sv.dot(offset));
+        uv += Vector2::new(c * p - b * q, a * q - b * p) / det;
+    }
+    let offset = point - surface.subs(uv.x, uv.y);
+    offset.dot(surface.normal(uv.x, uv.y)).abs()
+}
+
+/// The length of the polyline through the points of `curve` at the parameters of `division`.
+fn path_length(division: &[f64], curve: impl Fn(f64) -> Point3) -> f64 {
+    division
+        .windows(2)
+        .map(|w| curve(w[0]).distance(curve(w[1])))
+        .sum()
+}
+
+/// The length in space of a unit of the parameter whose range `division` spans `length`, or 1 if
+/// that range has no length.
+fn per_parameter(length: f64, division: &[f64]) -> f64 {
+    let ratio = length / (division[division.len() - 1] - division[0]);
+    match ratio.is_finite() && ratio > TOLERANCE {
+        true => ratio,
+        false => 1.0,
+    }
+}
+
+/// The longest distance between the points of `curve` at consecutive parameters of `division`.
+fn longest_step(division: &[f64], curve: impl Fn(f64) -> Point3) -> f64 {
+    division
+        .windows(2)
+        .map(|w| curve(w[0]).distance(curve(w[1])))
+        .fold(0.0, f64::max)
+}
+
+/// The two-value `division`, of a range `length` long in space, split into equal steps no longer
+/// than `step`, or into `max_steps` steps if that takes more.
+fn split(division: &[f64], length: f64, step: f64, max_steps: usize) -> Vec<f64> {
+    if step <= TOLERANCE {
+        return division.to_vec();
+    }
+    let (start, end) = (division[0], division[1]);
+    let steps = f64::min(length / step, max_steps as f64).ceil().max(1.0) as usize;
+    (0..=steps)
+        .map(|i| start + (end - start) * i as f64 / steps as f64)
+        .collect()
+}
+
+/// The division of the parameters of `surface` over the face bounded by `polyline`.
+fn division(
+    surface: &impl PreMeshableSurface,
     polyline: &PolyBoundary,
     tol: f64,
-) {
+) -> (Vec<f64>, Vec<f64>) {
     let bdb: BoundingBox<Point2> = polyline
         .0
         .iter()
@@ -580,14 +910,25 @@ fn insert_surface(
         .map(std::ops::Deref::deref)
         .collect();
     let range = ((bdb.min()[0], bdb.max()[0]), (bdb.min()[1], bdb.max()[1]));
-    let (udiv, vdiv) = surface.parameter_division(range, tol);
-    let insert_res: Vec<Vec<Option<_>>> = udiv
-        .into_iter()
+    surface.parameter_division(range, tol)
+}
+
+/// Inserts the points of `grid` inside the face bounded by `polyline`, in the scaled parameters
+/// of `grid`, into triangulation, with constraints between neighbors.
+fn insert_surface(triangulation: &mut Cdt, grid: &Grid, polyline: &PolyBoundary) {
+    let scale = grid.scale;
+    let insert_res: Vec<Vec<Option<_>>> = grid
+        .udiv
+        .iter()
         .map(|u| {
-            vdiv.iter()
-                .map(|v| match polyline.include(Point2::new(u, *v)) {
-                    true => triangulation.insert(SPoint2::new(u, *v)).ok(),
-                    false => None,
+            grid.vdiv
+                .iter()
+                .map(|v| {
+                    let p = Point2::new(u * scale.x, v * scale.y);
+                    match polyline.include_clear(p, grid.margin) {
+                        true => triangulation.insert(SPoint2::new(p.x, p.y)).ok(),
+                        false => None,
+                    }
                 })
                 .collect()
         })
@@ -623,14 +964,17 @@ fn triangulation_into_polymesh<'a>(
     surface: &impl ParametricSurface3D,
     polyline: &PolyBoundary,
     boundary_map: &HashMap<FixedVertexHandle, Point3>,
+    scale: Vector2,
 ) -> PolygonMesh {
+    let uv = |p: SPoint2| Point2::new(p.x / scale.x, p.y / scale.y);
+    let sp2cg = |p: SPoint2| Point2::new(p.x, p.y);
     let mut positions = Vec::<Point3>::new();
     let mut uv_coords = Vec::<Vector2>::new();
     let mut normals = Vec::<Vector3>::new();
     let vmap: HashMap<_, _> = vertices
         .enumerate()
         .map(|(i, v)| {
-            let p = *v.as_ref();
+            let p = uv(*v.as_ref());
             let idx = v.fix();
             let point = match boundary_map.get(&idx) {
                 Some(point) => *point,
@@ -645,7 +989,6 @@ fn triangulation_into_polymesh<'a>(
     let tri_faces: Vec<[StandardVertex; 3]> = triangles
         .map(|tri| tri.vertices())
         .filter(|tri| {
-            fn sp2cg(p: SPoint2) -> Point2 { Point2::new(p.x, p.y) }
             let tri = array![i => sp2cg(*tri[i].as_ref()); 3];
             let (a, b) = (tri[1] - tri[0], tri[2] - tri[0]);
             let c = tri[0] + (a + b) / 3.0;
