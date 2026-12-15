@@ -490,16 +490,14 @@ where C: ParametricCurve3D + ParameterDivision1D<Point = Point3>
         tol: f64,
     ) -> (Vec<f64>, Vec<f64>) {
         let curve_division = self.curve.parameter_division(urange, tol);
-        let max = curve_division
-            .1
-            .into_iter()
-            .fold(0.0, |max2, pt| {
-                let h = self.revolution.proj_point(pt).y;
-                f64::max(max2, h)
-            })
-            .sqrt();
-        let acos = f64::acos(1.0 - tol / max);
-        let div: usize = 1 + ((vrange.1 - vrange.0) / acos).floor() as usize;
+        let radius = curve_division.1.into_iter().fold(0.0, |max, pt| {
+            let radius = self.revolution.proj_point(pt).y;
+            f64::max(max, radius)
+        });
+        // acos(1 - tol / radius), written so that `tol / radius` far below the precision of 1
+        // still gives a nonzero angle, and a half turn for a radius below half the tolerance.
+        let angle = 2.0 * f64::asin(f64::sqrt(f64::min(tol / (2.0 * radius), 1.0)));
+        let div: usize = 1 + ((vrange.1 - vrange.0) / angle).floor() as usize;
         let circle_division = (0..=div)
             .map(|j| vrange.0 + (vrange.1 - vrange.0) * j as f64 / div as f64)
             .collect();

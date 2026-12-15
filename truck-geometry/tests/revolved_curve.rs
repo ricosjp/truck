@@ -176,3 +176,25 @@ fn include_curve_abnormal1() {
     let line = BSplineCurve::new(KnotVec::bezier_knot(1), vec![pt0, pt1]);
     assert!(!surface.include(&line));
 }
+
+#[test]
+fn parameter_division_follows_the_radius() {
+    // The angles of cylinders around the y axis, at a tolerance proportional to their radius.
+    let divisions = |radius: f64, tol: f64, angle: f64| {
+        let points = vec![Point3::new(radius, 0.0, 0.0), Point3::new(radius, 1.0, 0.0)];
+        let line = BSplineCurve::new(KnotVec::bezier_knot(1), points);
+        let surface = RevolutedCurve::by_revolution(line, Point3::origin(), Vector3::unit_y());
+        surface
+            .parameter_division(((0.0, 1.0), (0.0, angle)), tol)
+            .1
+            .len()
+    };
+    let unit = divisions(1.0, 0.01, PI / 2.0);
+    for radius in [1.0e-3, 1.0e3] {
+        let n = divisions(radius, 0.01 * radius, PI / 2.0);
+        assert_eq!(n, unit, "radius {radius}");
+    }
+    // `tol / radius` is far below the precision of 1.
+    let n = divisions(1.0e12, 1.0e-5, 1.0e-8);
+    assert!((2..10).contains(&n), "{n} values");
+}
