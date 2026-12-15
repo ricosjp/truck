@@ -1,5 +1,17 @@
 use super::*;
 use crate::common::PartAttrs;
+use std::collections::HashSet;
+
+/// The edges of a face bound.
+enum BoundEdges {
+    /// The edges of an edge loop.
+    Loop(Vec<CompressedEdgeIndex>),
+    /// The bound is an entity that is not read as an edge loop, such as the vertex loop at the
+    /// pole of a sphere.
+    NotEdgeLoop,
+    /// The bound, its loop, or a vertex or an edge of the loop could not be read.
+    Unread,
+}
 
 impl Table {
     fn place_holder_edge_any_to_index_and_edge_curve(
@@ -40,18 +52,20 @@ impl Table {
     fn shell_vertices(&self, shell: &ShellHolder) -> (Vec<Point3>, HashMap<u64, usize>) {
         use PlaceHolder::Ref;
         let mut vidx_map = HashMap::<u64, usize>::new();
+        let mut visited = HashSet::<u64>::new();
+        // As for edges, a vertex gets the next index only once it is read.
         let vertex_to_point = |v: PlaceHolder<VertexPointHolder>| {
-            if let Ref(Name::Entity(ref idx)) = v {
-                if !vidx_map.contains_key(idx) {
-                    let len = vidx_map.len();
-                    vidx_map.insert(*idx, len);
-                    let p = EntityTable::<VertexPointHolder>::get_owned(self, *idx)
-                        .map_err(|e| eprintln!("{e}"))
-                        .ok()?;
-                    return Some(Point3::from(&p.vertex_geometry));
-                }
+            let Ref(Name::Entity(idx)) = v else {
+                return None;
+            };
+            if !visited.insert(idx) {
+                return None;
             }
-            None
+            let p = EntityTable::<VertexPointHolder>::get_owned(self, idx)
+                .map_err(|e| eprintln!("{e}"))
+                .ok()?;
+            vidx_map.insert(idx, vidx_map.len());
+            Some(Point3::from(&p.vertex_geometry))
         };
         let vertices: Vec<Point3> = shell
             .cfs_faces_holder(self)
@@ -73,12 +87,13 @@ impl Table {
     ) -> (Vec<CompressedEdge<Curve3D>>, HashMap<u64, usize>) {
         use PlaceHolder::Ref;
         let mut eidx_map = HashMap::<u64, usize>::new();
+        let mut visited = HashSet::<u64>::new();
+        // An edge gets the next index only once it is converted: the indices are positions in
+        // the list of converted edges.
         let edge_curve_to_compressed_edge = |(idx, edge): (u64, EdgeCurveHolder)| {
-            if eidx_map.contains_key(&idx) {
+            if !visited.insert(idx) {
                 return None;
             }
-            let len = eidx_map.len();
-            eidx_map.insert(idx, len);
             let edge_curve = edge
                 .clone()
                 .into_owned(self)
@@ -94,10 +109,9 @@ impl Table {
             let Ref(Name::Entity(back_idx)) = edge.edge_end else {
                 return None;
             };
-            Some(CompressedEdge {
-                vertices: (*vidx_map.get(&front_idx)?, *vidx_map.get(&back_idx)?),
-                curve,
-            })
+            let vertices = (*vidx_map.get(&front_idx)?, *vidx_map.get(&back_idx)?);
+            eidx_map.insert(idx, eidx_map.len());
+            Some(CompressedEdge { vertices, curve })
         };
         let edges: Vec<CompressedEdge<Curve3D>> = shell
             .cfs_faces_holder(self)
@@ -114,14 +128,21 @@ impl Table {
         &self,
         bound: FaceBoundHolder,
         eidx_map: &HashMap<u64, usize>,
-    ) -> Option<Vec<CompressedEdgeIndex>> {
+    ) -> BoundEdges {
         use PlaceHolder::Ref;
         let ori = bound.orientation;
-        let bound = bound.bound_holder(self)?;
-        let mut edges: Vec<CompressedEdgeIndex> = bound
+        let Some(edge_loop) = bound.bound_holder(self) else {
+            // An entity that is not read at all is dropped from the table; one that is read,
+            // but not as an edge loop, is kept as a dummy.
+            return match &bound.bound {
+                Ref(Name::Entity(idx)) if self.dummy.contains_key(idx) => BoundEdges::NotEdgeLoop,
+                _ => BoundEdges::Unread,
+            };
+        };
+        let edges: Option<Vec<CompressedEdgeIndex>> = edge_loop
             .edge_list
             .into_iter()
-            .filter_map(|edge| {
+            .map(|edge| {
                 let Ref(Name::Entity(ref idx)) = edge else {
                     return None;
                 };
@@ -139,10 +160,13 @@ impl Table {
                 Some(edge_idx)
             })
             .collect();
+        let Some(mut edges) = edges else {
+            return BoundEdges::Unread;
+        };
         if !ori {
             edges.reverse();
         }
-        Some(edges)
+        BoundEdges::Loop(edges)
     }
 
     fn shell_faces(
@@ -166,11 +190,21 @@ impl Table {
                 if !face.same_sense {
                     surface.invert()
                 }
-                let boundaries: Vec<_> = face
-                    .bounds_holder(self)
-                    .into_iter()
-                    .filter_map(|bound| self.face_bound_to_edges(bound?, eidx_map))
-                    .collect();
+                let mut boundaries = Vec::new();
+                for bound in face.bounds_holder(self) {
+                    let edges = match bound {
+                        Some(bound) => self.face_bound_to_edges(bound, eidx_map),
+                        None => BoundEdges::Unread,
+                    };
+                    match edges {
+                        BoundEdges::Loop(edges) => boundaries.push(edges),
+                        BoundEdges::NotEdgeLoop => {}
+                        BoundEdges::Unread => {
+                            eprintln!("a face is skipped: its boundary could not be read");
+                            return None;
+                        }
+                    }
+                }
                 Some(CompressedFace {
                     surface,
                     boundaries,

@@ -175,8 +175,8 @@ where
             false => Some(edges.get(edge_idx.index)?.curve.inverse()),
         };
         let create_boundary = |wire: &Vec<CompressedEdgeIndex>| {
-            let wire_iter = wire.iter().filter_map(create_edge);
-            PolyBoundaryPiece::try_new(surface, wire_iter, &sp)
+            let wire: Vec<_> = wire.iter().map(create_edge).collect::<Option<_>>()?;
+            PolyBoundaryPiece::try_new(surface, wire.into_iter(), &sp)
         };
         let preboundary: Option<Vec<_>> = boundaries.iter().map(create_boundary).collect();
         let polygon: Option<PolygonMesh> = preboundary.map(|preboundary| {
@@ -254,7 +254,7 @@ impl PolyBoundaryPiece {
                 poly_edge.into_iter().take(n)
             })
             .collect();
-        bdry3d.push(bdry3d[0]);
+        bdry3d.push(*bdry3d.first()?);
         let mut previous = None;
         let mut vec = bdry3d
             .into_iter()

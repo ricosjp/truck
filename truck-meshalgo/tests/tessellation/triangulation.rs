@@ -165,3 +165,58 @@ fn robust_closed() {
         .remove_unused_attrs();
     assert_eq!(mesh.shell_condition(), ShellCondition::Closed);
 }
+
+#[test]
+fn face_with_empty_wire_is_left_unmeshed() {
+    use truck_topology::compress::{CompressedFace, CompressedShell};
+    let plane = Plane::new(
+        Point3::origin(),
+        Point3::new(1.0, 0.0, 0.0),
+        Point3::new(0.0, 1.0, 0.0),
+    );
+    let shell = CompressedShell::<Point3, Curve, Surface> {
+        vertices: Vec::new(),
+        edges: Vec::new(),
+        faces: vec![CompressedFace {
+            boundaries: vec![Vec::new()],
+            orientation: true,
+            surface: Surface::Plane(plane),
+        }],
+    };
+    assert!(shell.triangulation(0.1).faces[0].surface.is_none());
+}
+
+#[test]
+fn face_with_missing_edge_is_left_unmeshed() {
+    use truck_topology::compress::{CompressedEdge, CompressedEdgeIndex, CompressedFace};
+    let vertices = vec![
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(1.0, 0.0, 0.0),
+        Point3::new(0.0, 1.0, 0.0),
+    ];
+    let edges = (0..3)
+        .map(|i| {
+            let (a, b) = (i, (i + 1) % 3);
+            CompressedEdge {
+                vertices: (a, b),
+                curve: Curve::Line(Line(vertices[a], vertices[b])),
+            }
+        })
+        .collect();
+    // The wire closes on its three edges, but also refers to an edge that the shell lacks.
+    let wire = [0, 1, 2, 3].map(|index| CompressedEdgeIndex {
+        index,
+        orientation: true,
+    });
+    let plane = Plane::new(vertices[0], vertices[1], vertices[2]);
+    let shell = truck_topology::compress::CompressedShell::<Point3, Curve, Surface> {
+        vertices,
+        edges,
+        faces: vec![CompressedFace {
+            boundaries: vec![wire.to_vec()],
+            orientation: true,
+            surface: Surface::Plane(plane),
+        }],
+    };
+    assert!(shell.triangulation(0.1).faces[0].surface.is_none());
+}
