@@ -4,6 +4,7 @@ The version is of the bottom crate `truck-rendimpl`.
 
 ## Unreleased
 
+- Fix the vertex and edge indices of a shell read from STEP when a vertex or an edge cannot be read, and skip the faces whose boundary, loop, edges or vertices cannot be read.
 - Upgrade `cargo-doc`.
 - Fix some bugs reported on GitHub.
 - Remove `compression` feature from `vtkio`.

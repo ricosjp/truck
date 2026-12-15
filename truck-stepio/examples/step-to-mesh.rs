@@ -67,9 +67,15 @@ fn step_to_mesh(table: &Table) -> Vec<MeshedCShell> {
                 let meshed_shells = shells
                     .iter()
                     .map(|shell| {
-                        let pre = shell.robust_triangulation(0.01).to_polygon();
-                        let bdd = pre.bounding_box();
-                        shell.robust_triangulation(bdd.diameter() * 0.001)
+                        let pre = shell.robust_triangulation(0.01);
+                        let bdd = pre.to_polygon().bounding_box();
+                        // A shell whose faces were all skipped has an empty box, and one with
+                        // only small faces left a box too small for the tolerance.
+                        let tol = bdd.diameter() * 0.001;
+                        match bdd.is_empty() || tol < TOLERANCE {
+                            true => pre,
+                            false => shell.robust_triangulation(tol),
+                        }
                     })
                     .collect::<Vec<_>>();
                 Some(meshed_shells)
