@@ -4,6 +4,7 @@ The version is of the bottom crate `truck-rendimpl`.
 
 ## Unreleased
 
+- Fix the tessellation of faces that are straight in one direction, such as long cylinders.
 - Fix the division of the angle of `RevolutedCurve`, which followed the square root of its radius.
 - Upgrade `cargo-doc`.
 - Fix some bugs reported on GitHub.
