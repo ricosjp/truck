@@ -61,8 +61,14 @@ impl<P> ParameterDivision1D for UnitCircle<P>
 where UnitCircle<P>: ParametricCurve<Point = P>
 {
     type Point = P;
+    /// The division is closed-form, so `tol` may be arbitrarily small: it is the chord tolerance
+    /// divided by the radius, which falls below `TOLERANCE` for a circle of large radius.
+    ///
+    /// # Panics
+    ///
+    /// `tol` must be positive.
     fn parameter_division(&self, range: (f64, f64), tol: f64) -> (Vec<f64>, Vec<P>) {
-        nonpositive_tolerance!(tol);
+        assert!(tol > 0.0, "tolerance must be positive");
         let tol = f64::min(tol, 0.8);
         let delta = 2.0 * f64::acos(1.0 - tol);
         let n = 1 + ((range.1 - range.0) / delta) as usize;

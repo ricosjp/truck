@@ -1,4 +1,5 @@
 use proptest::{prelude::*, property_test};
+use std::f64::consts::TAU;
 use truck_geometry::prelude::*;
 type PResult = std::result::Result<(), TestCaseError>;
 
@@ -130,4 +131,48 @@ fn compatible_with_bspsurface(
     #[strategy = (0f64..=1f64, 0f64..=1f64)] (u, v): (f64, f64),
 ) {
     exec_compatible_with_bspsurface(ycoords, mat, (u, v))?;
+}
+
+#[test]
+fn parameter_division_of_large_circle() {
+    const RADIUS: f64 = 3500.0;
+    const TOL: f64 = 0.003;
+    let circle =
+        Processor::with_transform(UnitCircle::<Point3>::new(), Matrix4::from_scale(RADIUS));
+    let (params, points) = circle.parameter_division((0.0, TAU), TOL);
+
+    assert_eq!(params.first(), Some(&0.0));
+    assert_eq!(params.last(), Some(&TAU));
+    for (t, p) in params.windows(2).zip(points.windows(2)) {
+        let chord_middle = p[0].midpoint(p[1]);
+        let arc_middle = circle.subs((t[0] + t[1]) / 2.0);
+        assert!(chord_middle.distance(arc_middle) <= TOL);
+    }
+}
+
+#[test]
+fn parameter_division_of_large_torus() {
+    let torus = Torus::new(Point3::origin(), 3500.0, 100.0);
+    let range = torus.range_tuple();
+    let (udiv, vdiv) = torus.parameter_division(range, 0.003);
+
+    assert_eq!(udiv.first(), Some(&range.0 .0));
+    assert_eq!(udiv.last(), Some(&range.0 .1));
+    assert_eq!(vdiv.first(), Some(&range.1 .0));
+    assert_eq!(vdiv.last(), Some(&range.1 .1));
+}
+
+#[test]
+fn parameter_division_of_large_sphere() {
+    let sphere = Processor::with_transform(
+        Sphere::new(Point3::origin(), 1.0),
+        Matrix4::from_scale(3500.0),
+    );
+    let range = sphere.range_tuple();
+    let (udiv, vdiv) = sphere.parameter_division(range, 0.003);
+
+    assert_eq!(udiv.first(), Some(&range.0 .0));
+    assert_eq!(udiv.last(), Some(&range.0 .1));
+    assert_eq!(vdiv.first(), Some(&range.1 .0));
+    assert_eq!(vdiv.last(), Some(&range.1 .1));
 }
