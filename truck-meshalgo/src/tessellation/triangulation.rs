@@ -254,7 +254,8 @@ impl PolyBoundaryPiece {
                 poly_edge.into_iter().take(n)
             })
             .collect();
-        bdry3d.push(bdry3d[0]);
+        let first = *bdry3d.first()?;
+        bdry3d.push(first);
         let mut previous = None;
         let mut vec = bdry3d
             .into_iter()
