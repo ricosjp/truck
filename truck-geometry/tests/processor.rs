@@ -176,3 +176,17 @@ fn parameter_division_of_large_sphere() {
     assert_eq!(vdiv.first(), Some(&range.1 .0));
     assert_eq!(vdiv.last(), Some(&range.1 .1));
 }
+
+#[test]
+#[should_panic(expected = "tolerance must be no less than")]
+fn parameter_division_of_circle_below_epsilon() {
+    // `1.0 - tol` rounds to `1.0`, which would make the angular step zero.
+    UnitCircle::<Point3>::new().parameter_division((0.0, TAU), f64::EPSILON / 4.0);
+}
+
+#[test]
+#[should_panic(expected = "tolerance must be no less than")]
+fn parameter_division_of_sphere_below_epsilon() {
+    let sphere = Sphere::new(Point3::origin(), 1.0);
+    sphere.parameter_division(sphere.range_tuple(), f64::EPSILON / 4.0);
+}
