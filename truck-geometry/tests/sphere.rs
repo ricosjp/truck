@@ -2,6 +2,19 @@ use proptest::{prelude::*, property_test};
 use std::f64::consts::PI;
 use truck_geometry::prelude::*;
 
+#[test]
+fn parameter_division_when_tolerance_exceeds_radius() {
+    let sphere = Sphere::new(Point3::origin(), 0.005);
+    let range = sphere.range_tuple();
+    let (u, v) = sphere.parameter_division(range, 0.01);
+
+    for (division, (start, end)) in [(u, range.0), (v, range.1)] {
+        assert_eq!(division.first(), Some(&start));
+        assert_eq!(division.last(), Some(&end));
+        assert!(division.windows(2).all(|pair| pair[1] > pair[0]));
+    }
+}
+
 #[property_test]
 fn test_der_mn(
     #[strategy = (0f64..=PI, 0f64..=2.0 * PI)] (u, v): (f64, f64),
