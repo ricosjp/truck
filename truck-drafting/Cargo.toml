@@ -5,7 +5,7 @@ edition = "2024"
 
 [dependencies]
 derive_more = { version = "2.1.1", features = ["full"] }
-itertools = "0.15.0"
+itertools = "0.16.0"
 serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.21"
 truck-base = { version = "0.5.0", path = "../truck-base" }
