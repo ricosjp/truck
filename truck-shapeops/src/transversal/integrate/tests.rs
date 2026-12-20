@@ -80,6 +80,33 @@ fn hollow_cube_and_island() {
 }
 
 #[test]
+fn cut_through_cavity() {
+    let outer = cube(Point3::origin(), 1.0);
+    let mut hole = cube(Point3::new(0.25, 0.25, 0.25), 0.5);
+    hole.not();
+    let hollow = single(crate::and(&outer, &hole, 0.01).unwrap());
+
+    // Cutting through the cavity opens it to the outside. The cut face is a frame.
+    let cutter = cube(Point3::new(-1.5, -0.5, -0.5), 2.0);
+    for (left, right) in [(&hollow, &cutter), (&cutter, &hollow)] {
+        let half = single(crate::and(left, right, 0.01).unwrap());
+        assert_eq!(half.boundaries().len(), 1);
+        assert_near!(volume(&half), 0.4375);
+    }
+
+    // Removing the slab 0.4 < x < 0.6 leaves two separate open cavities.
+    let origin = Point3::new(0.4, -0.5, -0.5);
+    let mut slab = builder::scaled(&cube(origin, 2.0), origin, Vector3::new(0.1, 1.0, 1.0));
+    slab.not();
+    let parts = crate::and(&hollow, &slab, 0.01).unwrap();
+    assert_eq!(parts.len(), 2);
+    for part in parts {
+        assert_eq!(part.boundaries().len(), 1);
+        assert_near!(volume(&part), 0.3625);
+    }
+}
+
+#[test]
 fn disjoint_difference() {
     let a = cube(Point3::origin(), 1.0);
     let mut b = cube(Point3::new(3.0, 3.0, 3.0), 1.0);
@@ -127,11 +154,16 @@ fn split_cube() {
     let origin = Point3::new(0.25, -0.5, -0.5);
     let mut cutter = builder::scaled(&cube(origin, 2.0), origin, Vector3::new(0.25, 1.0, 1.0));
     cutter.not();
-    let halves = crate::and(&a, &cutter, 0.01).unwrap();
-    assert_eq!(halves.len(), 2);
-    for half in halves {
-        assert_eq!(half.boundaries().len(), 1);
-        assert_near!(volume(&half), 0.25);
+    // Roundoff after rotation can put a point on the cut just inside its inverse loop.
+    let axis = Vector3::new(1.0, 2.0, 3.0).normalize();
+    let rotate = |s: &Solid| builder::rotated(s, Point3::origin(), axis, Rad(0.5));
+    for (solid, tool) in [(&a, &cutter), (&rotate(&a), &rotate(&cutter))] {
+        let halves = crate::and(solid, tool, 0.01).unwrap();
+        assert_eq!(halves.len(), 2);
+        for half in halves {
+            assert_eq!(half.boundaries().len(), 1);
+            assert_near!(volume(&half), 0.25);
+        }
     }
 }
 

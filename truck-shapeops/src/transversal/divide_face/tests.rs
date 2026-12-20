@@ -93,6 +93,45 @@ fn keep_thin_frame_and_reject_unassigned_hole() {
 }
 
 #[test]
+fn nested_loops() {
+    let outer = square(0.0, 1.0);
+    let middle = square(0.2, 0.8);
+    let inner = square(0.4, 0.6);
+    let face = Face::new(
+        vec![outer.clone()],
+        Plane::new(
+            Point3::origin(),
+            Point3::new(1.0, 0.0, 0.0),
+            Point3::new(0.0, 1.0, 0.0),
+        ),
+    );
+    // Each closed cut contributes opposite wires to the adjacent regions.
+    let mut loops: Loops<_, _> = (&face).into();
+    for cut in [
+        BoundaryWire::new(middle.clone(), ShapesOpStatus::And),
+        BoundaryWire::new(inner.clone(), ShapesOpStatus::Or),
+    ] {
+        loops.push(cut.inverse());
+        loops.push(cut);
+    }
+    let expected = [
+        vec![outer, middle.inverse()],
+        vec![middle, inner.inverse()],
+        vec![inner],
+    ];
+    for _ in 0..2 {
+        let regions = divide_one_face(&face, &loops, TOL).unwrap();
+        assert_eq!(regions.len(), expected.len());
+        for wires in &expected {
+            assert!(regions
+                .iter()
+                .any(|(region, _)| region.absolute_boundaries() == wires));
+        }
+        loops.reverse();
+    }
+}
+
+#[test]
 fn divide_plane_test() {
     let v = Vertex::news([
         Point3::new(0.0, 0.0, 0.0),

@@ -96,6 +96,7 @@ fn retraces_segment<C>(
 #[derive(Clone, Debug)]
 struct WireChunk<'a, C> {
     poly: PolylineCurve<Point2>,
+    area: f64,
     wire: &'a BoundaryWire<Point3, C>,
 }
 
@@ -124,14 +125,15 @@ where
             }
             poly = create_parameter_boundary(face, wire, &mut refined, TOLERANCE)?;
         }
-        // Only the sign of the UV area determines the orientation.
+        // The sign determines orientation. Compare positive areas to resolve nesting.
         let area = poly.area();
         if !area.is_finite() || area == 0.0 {
             return None;
         }
+        let chunk = WireChunk { poly, area, wire };
         match area > 0.0 {
-            true => pre_faces.push(vec![WireChunk { poly, wire }]),
-            false => negative_wires.push(WireChunk { poly, wire }),
+            true => pre_faces.push(vec![chunk]),
+            false => negative_wires.push(chunk),
         }
         Some(())
     })?;
@@ -139,8 +141,16 @@ where
         return None;
     }
     negative_wires.into_iter().try_for_each(|chunk| {
+        // The opposite side of a closed cut shares the test vertex. Skip it
+        // before calling include, which is ambiguous on the boundary.
+        let vertex = chunk.wire.front_vertex()?;
         let pt = chunk.poly.front();
-        let outer = pre_faces.iter_mut().find(|face| face[0].poly.include(pt))?;
+        let outer = pre_faces
+            .iter_mut()
+            .filter(|face| {
+                !face[0].wire.iter().any(|edge| edge.front() == vertex) && face[0].poly.include(pt)
+            })
+            .min_by(|a, b| a[0].area.total_cmp(&b[0].area))?;
         outer.push(chunk);
         Some(())
     })?;
