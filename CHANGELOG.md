@@ -4,6 +4,7 @@ The version is of the bottom crate `truck-rendimpl`.
 
 ## Unreleased
 
+- **Breaking** `truck_shapeops::and` and `or` now return `Option<Vec<Solid>>` (`Solid[] | undefined` in JavaScript). Each connected component keeps its cavities. An empty result is `Some(vec![])`.
 - Upgrade `cargo-doc`.
 - Fix some bugs reported on GitHub.
 - Remove `compression` feature from `vtkio`.

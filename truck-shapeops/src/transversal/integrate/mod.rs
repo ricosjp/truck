@@ -61,7 +61,16 @@ fn altshell_to_shell<C: ShapeOpsCurve<S>, S: ShapeOpsSurface>(
         |c| match c {
             Alternative::FirstType(c) => Some(c.clone()),
             Alternative::SecondType(ic) => {
-                let bsp = BSplineCurve::quadratic_approximation(ic, ic.range_tuple(), tol, 100)?;
+                let (start, end) = ic.range_tuple();
+                let mut bsp = BSplineCurve::quadratic_approximation(ic, (start, end), tol, 100)?;
+                // Projection needs a nonzero leader tangent. A quadratic fit
+                // through unevenly spaced points can stop at an endpoint.
+                if bsp.der(start).so_small() || bsp.der(end).so_small() {
+                    let points = ic.leader().to_vec();
+                    let mut knots = KnotVec::uniform_knot(1, points.len() - 1);
+                    knots.transform(end - start, start);
+                    bsp = BSplineCurve::new(knots, points);
+                }
                 Some(
                     IntersectionCurve::new(ic.surface0().clone(), ic.surface1().clone(), bsp)
                         .into(),
@@ -72,12 +81,91 @@ fn altshell_to_shell<C: ShapeOpsCurve<S>, S: ShapeOpsSurface>(
     )
 }
 
-fn process_one_pair_of_shells<C: ShapeOpsCurve<S>, S: ShapeOpsSurface>(
-    shell0: &Shell<Point3, C, S>,
-    shell1: &Shell<Point3, C, S>,
+enum Operation {
+    And,
+    Or,
+}
+
+// Keep each outer shell first, followed by its cavities. An island inside a
+// cavity starts a new solid, so the smallest enclosing outer shell wins.
+fn group_shells<C: ShapeOpsCurve<S>, S: ShapeOpsSurface>(
+    shells: Vec<Shell<Point3, C, S>>,
+    unbounded: bool,
     tol: f64,
-) -> Option<[Shell<Point3, C, S>; 2]> {
+) -> Option<Vec<Solid<Point3, C, S>>> {
+    match shells.len() {
+        // A boundary-free complement (all space) cannot be encoded as a Solid.
+        0 => return (!unbounded).then(Vec::new),
+        1 => return Some(vec![Solid::try_new(shells).ok()?]),
+        _ => {}
+    }
+    let mut outers = Vec::new();
+    let mut cavities = Vec::new();
+    for shell in shells {
+        let mesh = oriented_mesh(&shell.triangulation(tol))?;
+        let volume = mesh.volume();
+        if !volume.is_finite() || volume == 0.0 {
+            return None;
+        }
+        if volume > 0.0 {
+            outers.push((volume, mesh, vec![shell]));
+        } else {
+            cavities.push(shell);
+        }
+    }
+    outers.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut exterior = Vec::new();
+    for shell in cavities {
+        // Distinct boundary components do not intersect, so any vertex
+        // works. A centroid could lie outside a concave shell.
+        let point = shell.vertex_iter().next()?.point();
+        if let Some((_, _, boundaries)) = outers.iter_mut().find(|(_, mesh, _)| mesh.inside(point))
+        {
+            boundaries.push(shell);
+        } else if unbounded {
+            exterior.push(shell);
+        } else {
+            return None;
+        }
+    }
+    let mut solids = Vec::new();
+    if unbounded {
+        if exterior.is_empty() {
+            return None;
+        }
+        solids.push(Solid::try_new(exterior).ok()?);
+    }
+    for (_, _, boundaries) in outers {
+        solids.push(Solid::try_new(boundaries).ok()?);
+    }
+    Some(solids)
+}
+
+// Unlike to_polygon(), fail if a face could not be tessellated.
+fn oriented_mesh(
+    shell: &Shell<Point3, PolylineCurve<Point3>, Option<PolygonMesh>>,
+) -> Option<PolygonMesh> {
+    let mut mesh = PolygonMesh::default();
+    for face in shell {
+        let mut polygon = face.surface()?;
+        if !face.orientation() {
+            polygon.invert();
+        }
+        mesh.merge(polygon);
+    }
+    Some(mesh)
+}
+
+fn boolean<C: ShapeOpsCurve<S>, S: ShapeOpsSurface>(
+    solid0: &Solid<Point3, C, S>,
+    solid1: &Solid<Point3, C, S>,
+    tol: f64,
+    op: Operation,
+) -> Option<Vec<Solid<Point3, C, S>>> {
     nonpositive_tolerance!(tol);
+    // Classify against all boundaries at once, including inward-facing cavities.
+    let shell0: Shell<_, _, _> = solid0.face_iter().cloned().collect();
+    let shell1: Shell<_, _, _> = solid1.face_iter().cloned().collect();
     let poly_shell0 = shell0.triangulation(tol);
     let poly_shell1 = shell1.triangulation(tol);
     let altshell0: AltCurveShell<C, S> =
@@ -95,81 +183,57 @@ fn process_one_pair_of_shells<C: ShapeOpsCurve<S>, S: ShapeOpsSurface>(
     cls1.integrate_by_component();
     let [mut and0, mut or0, unknown0] = cls0.and_or_unknown();
     let [mut and1, mut or1, unknown1] = cls1.and_or_unknown();
-    for (unknown, other, inside, outside) in [
-        (unknown0, &poly_shell1, &mut and0, &mut or0),
-        (unknown1, &poly_shell0, &mut and1, &mut or1),
+    let mesh0 = oriented_mesh(&poly_shell0)?;
+    let mesh1 = oriented_mesh(&poly_shell1)?;
+    // Inverting a solid reverses its signed volume and includes infinity.
+    let exterior0 = mesh0.volume() < 0.0;
+    let exterior1 = mesh1.volume() < 0.0;
+    for (unknown, other, exterior, inside, outside) in [
+        (unknown0, &mesh1, exterior1, &mut and0, &mut or0),
+        (unknown1, &mesh0, exterior0, &mut and1, &mut or1),
     ] {
         for face in unknown {
             let pt = face.vertex_iter().next()?.point();
             let dir = hash::take_one_unit(pt);
-            let count = other.iter().try_fold(0, |count, other_face| {
-                // Tessellation preserves the face orientation separately from the mesh.
-                let crossings = other_face.surface()?.signed_crossing_faces(pt, dir);
-                Some(if other_face.orientation() {
-                    count + crossings
-                } else {
-                    count - crossings
-                })
-            })?;
-            if count >= 1 {
+            let count = other.signed_crossing_faces(pt, dir);
+            if count + isize::from(exterior) >= 1 {
                 inside.push(face);
             } else {
                 outside.push(face);
             }
         }
     }
-    and0.append(&mut and1);
-    or0.append(&mut or1);
-    Some([
-        altshell_to_shell(&and0, tol)?,
-        altshell_to_shell(&or0, tol)?,
-    ])
+    let (mut result, mut other, unbounded) = match op {
+        Operation::And => (and0, and1, exterior0 && exterior1),
+        Operation::Or => (or0, or1, exterior0 || exterior1),
+    };
+    result.append(&mut other);
+    let shell = altshell_to_shell(&result, tol)?;
+    group_shells(shell.connected_components(), unbounded, tol)
 }
 
-/// AND operation between two solids.
+/// Intersects two solids, returning one solid per connected component.
+///
+/// Cavities remain boundaries of their enclosing solid. An empty intersection
+/// returns `Some(vec![])`. Returns `None` if the operation fails.
 pub fn and<C: ShapeOpsCurve<S>, S: ShapeOpsSurface>(
     solid0: &Solid<Point3, C, S>,
     solid1: &Solid<Point3, C, S>,
     tol: f64,
-) -> Option<Solid<Point3, C, S>> {
-    let mut iter0 = solid0.boundaries().iter();
-    let mut iter1 = solid1.boundaries().iter();
-    let shell0 = iter0.next().unwrap();
-    let shell1 = iter1.next().unwrap();
-    let [mut and_shell, _] = process_one_pair_of_shells(shell0, shell1, tol)?;
-    for shell in iter0 {
-        let [res, _] = process_one_pair_of_shells(&and_shell, shell, tol)?;
-        and_shell = res;
-    }
-    for shell in iter1 {
-        let [res, _] = process_one_pair_of_shells(&and_shell, shell, tol)?;
-        and_shell = res;
-    }
-    let boundaries = and_shell.connected_components();
-    Solid::try_new(boundaries).ok()
+) -> Option<Vec<Solid<Point3, C, S>>> {
+    boolean(solid0, solid1, tol, Operation::And)
 }
 
-/// OR operation between two solids.
+/// Unites two solids, returning one solid per connected component.
+///
+/// Cavities remain boundaries of their enclosing solid. An empty union returns
+/// `Some(vec![])`. Returns `None` on failure or if the result is all space.
 pub fn or<C: ShapeOpsCurve<S>, S: ShapeOpsSurface>(
     solid0: &Solid<Point3, C, S>,
     solid1: &Solid<Point3, C, S>,
     tol: f64,
-) -> Option<Solid<Point3, C, S>> {
-    let mut iter0 = solid0.boundaries().iter();
-    let mut iter1 = solid1.boundaries().iter();
-    let shell0 = iter0.next().unwrap();
-    let shell1 = iter1.next().unwrap();
-    let [_, mut or_shell] = process_one_pair_of_shells(shell0, shell1, tol)?;
-    for shell in iter0 {
-        let [_, res] = process_one_pair_of_shells(&or_shell, shell, tol)?;
-        or_shell = res;
-    }
-    for shell in iter1 {
-        let [_, res] = process_one_pair_of_shells(&or_shell, shell, tol)?;
-        or_shell = res;
-    }
-    let boundaries = or_shell.connected_components();
-    Solid::try_new(boundaries).ok()
+) -> Option<Vec<Solid<Point3, C, S>>> {
+    boolean(solid0, solid1, tol, Operation::Or)
 }
 
 #[cfg(test)]

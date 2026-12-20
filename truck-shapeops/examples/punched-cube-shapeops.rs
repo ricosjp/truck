@@ -20,6 +20,7 @@ fn main() {
     let mut cylinder = builder::tsweep(&f, Vector3::unit_z() * 2.0);
     cylinder.not();
     let and = truck_shapeops::and(&cube, &cylinder, 0.05).unwrap();
-    let json = serde_json::to_vec_pretty(&and).unwrap();
+    let [punched]: [Solid; 1] = and.try_into().unwrap();
+    let json = serde_json::to_vec_pretty(&punched).unwrap();
     std::fs::write("punched-cube-shapeops.json", json).unwrap();
 }

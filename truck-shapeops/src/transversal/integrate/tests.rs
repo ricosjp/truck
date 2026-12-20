@@ -8,6 +8,13 @@ fn cube(origin: Point3, size: f64) -> Solid {
     builder::tsweep(&f, Vector3::unit_z() * size)
 }
 
+fn single(solids: Vec<Solid>) -> Solid {
+    let [solid]: [Solid; 1] = solids.try_into().unwrap();
+    solid
+}
+
+fn volume(solid: &Solid) -> f64 { solid.triangulation(0.01).to_polygon().volume() }
+
 #[test]
 fn disjoint_cubes() {
     let a = cube(Point3::origin(), 1.0);
@@ -16,12 +23,13 @@ fn disjoint_cubes() {
     // and exits through its top face. The two crossings must cancel.
     for (left, right) in [(&a, &b), (&b, &a)] {
         let union = crate::or(left, right, 0.01).unwrap();
-        assert_eq!(union.boundaries().len(), 2);
-        for shell in union.boundaries() {
-            assert_near!(shell.triangulation(0.01).to_polygon().volume(), 1.0);
+        assert_eq!(union.len(), 2);
+        for solid in union {
+            assert_eq!(solid.boundaries().len(), 1);
+            assert_near!(volume(&solid), 1.0);
         }
         let common = crate::and(left, right, 0.01).unwrap();
-        assert!(common.boundaries().is_empty());
+        assert!(common.is_empty());
     }
 }
 
@@ -30,12 +38,100 @@ fn nested_cubes() {
     let outer = cube(Point3::origin(), 1.0);
     let inner = cube(Point3::new(0.25, 0.25, 0.25), 0.5);
     for (left, right) in [(&outer, &inner), (&inner, &outer)] {
-        let union = crate::or(left, right, 0.01).unwrap();
-        let common = crate::and(left, right, 0.01).unwrap();
+        let union = single(crate::or(left, right, 0.01).unwrap());
+        let common = single(crate::and(left, right, 0.01).unwrap());
         assert_eq!(union.boundaries().len(), 1);
         assert_eq!(common.boundaries().len(), 1);
-        assert_near!(union.triangulation(0.01).to_polygon().volume(), 1.0);
-        assert_near!(common.triangulation(0.01).to_polygon().volume(), 0.125);
+        assert_near!(volume(&union), 1.0);
+        assert_near!(volume(&common), 0.125);
+    }
+}
+
+#[test]
+fn empty_solid() {
+    let empty = Solid::new(Vec::new());
+    let a = cube(Point3::origin(), 1.0);
+    for (left, right) in [(&a, &empty), (&empty, &a)] {
+        assert!(crate::and(left, right, 0.01).unwrap().is_empty());
+        assert_near!(volume(&single(crate::or(left, right, 0.01).unwrap())), 1.0);
+    }
+    assert!(crate::or(&empty, &empty, 0.01).unwrap().is_empty());
+}
+
+#[test]
+fn hollow_cube_and_island() {
+    let outer = cube(Point3::origin(), 1.0);
+    let mut hole = cube(Point3::new(0.25, 0.25, 0.25), 0.5);
+    hole.not();
+    let island = cube(Point3::new(0.375, 0.375, 0.375), 0.25);
+    for (left, right) in [(&outer, &hole), (&hole, &outer)] {
+        let hollow = single(crate::and(left, right, 0.01).unwrap());
+        let shells = hollow.boundaries();
+        assert_eq!(shells.len(), 2);
+        assert_near!(shells[0].triangulation(0.01).to_polygon().volume(), 1.0);
+        assert_near!(shells[1].triangulation(0.01).to_polygon().volume(), -0.125);
+        assert!(crate::and(&hollow, &island, 0.01).unwrap().is_empty());
+        let mut union = crate::or(&island, &hollow, 0.01).unwrap();
+        union.sort_by_key(|s| s.boundaries().len());
+        assert_eq!(union.len(), 2);
+        assert_near!(volume(&union[0]), 0.25_f64.powi(3));
+        assert_near!(volume(&union[1]), 0.875);
+    }
+}
+
+#[test]
+fn disjoint_difference() {
+    let a = cube(Point3::origin(), 1.0);
+    let mut b = cube(Point3::new(3.0, 3.0, 3.0), 1.0);
+    b.not();
+    assert_near!(volume(&single(crate::and(&a, &b, 0.01).unwrap())), 1.0);
+}
+
+#[test]
+fn disconnected_input() {
+    // A union from the old API could contain two independent outer shells.
+    let a = cube(Point3::origin(), 1.0);
+    let b = cube(Point3::new(3.0, 3.0, 3.0), 1.0);
+    let pair = Solid::new(vec![a.boundaries()[0].clone(), b.boundaries()[0].clone()]);
+    let inner = cube(Point3::new(0.25, 0.25, 0.25), 0.5);
+    assert_near!(
+        volume(&single(crate::and(&pair, &inner, 0.01).unwrap())),
+        0.125
+    );
+
+    // Only one shell intersects the cutter. The other remains closed.
+    let cutter = cube(Point3::new(0.5, 0.5, 0.5), 1.0);
+    let mut union = crate::or(&cutter, &pair, 0.01).unwrap();
+    union.sort_by_key(|s| s.face_iter().count());
+    assert_eq!(union.len(), 2);
+    assert_near!(volume(&union[0]), 1.0);
+    assert_near!(volume(&union[1]), 1.875);
+}
+
+#[test]
+fn unbounded_component() {
+    let mut a = cube(Point3::origin(), 1.0);
+    let mut b = cube(Point3::new(3.0, 3.0, 3.0), 1.0);
+    a.not();
+    b.not();
+    let exterior = single(crate::and(&a, &b, 0.01).unwrap());
+    assert_eq!(exterior.boundaries().len(), 2);
+    assert_near!(volume(&exterior), -2.0);
+    // The union of these complements is all space.
+    assert!(crate::or(&a, &b, 0.01).is_none());
+}
+
+#[test]
+fn split_cube() {
+    let a = cube(Point3::origin(), 1.0);
+    let origin = Point3::new(0.25, -0.5, -0.5);
+    let mut cutter = builder::scaled(&cube(origin, 2.0), origin, Vector3::new(0.25, 1.0, 1.0));
+    cutter.not();
+    let halves = crate::and(&a, &cutter, 0.01).unwrap();
+    assert_eq!(halves.len(), 2);
+    for half in halves {
+        assert_eq!(half.boundaries().len(), 1);
+        assert_near!(volume(&half), 0.25);
     }
 }
 
@@ -44,7 +140,7 @@ fn partial_face_contact_or_issue_57() {
     let a = cube(Point3::origin(), 1.0);
     let b = cube(Point3::new(0.1, 0.1, 1.0), 1.0);
     for (left, right) in [(&a, &b), (&b, &a)] {
-        let union = crate::or(left, right, 0.01).unwrap();
+        let union = single(crate::or(left, right, 0.01).unwrap());
         assert_eq!(union.boundaries().len(), 1);
         let mesh = union.triangulation(0.01).to_polygon();
         assert_near!(mesh.volume(), 2.0);
@@ -69,11 +165,12 @@ fn coincident_boundaries_do_not_panic() {
     for y in [0.0, 0.5] {
         let b = cube(Point3::new(0.0, y, 1.0), 1.0);
         if let Some(union) = crate::or(&a, &b, 0.01) {
+            let union = single(union);
             assert_eq!(union.boundaries().len(), 1);
             assert_near!(union.triangulation(0.01).to_polygon().volume(), 2.0);
         }
         if let Some(common) = crate::and(&a, &b, 0.01) {
-            assert!(common.boundaries().is_empty());
+            assert!(common.is_empty());
         }
     }
 }
@@ -83,7 +180,7 @@ fn small_overlap_and() {
     for size in [0.1, 1.0, 10.0] {
         let a = cube(Point3::origin(), size);
         let b = cube(Point3::new(0.95, 0.95, 0.95) * size, size);
-        let common = crate::and(&a, &b, 0.01 * size).unwrap();
+        let common = single(crate::and(&a, &b, 0.01 * size).unwrap());
         assert_eq!(common.boundaries().len(), 1);
         let volume = common.triangulation(0.001 * size).to_polygon().volume();
         assert_near!(volume / size.powi(3), 0.05_f64.powi(3));
@@ -110,7 +207,7 @@ fn punched_cube() {
     cylinder.not();
     let and = crate::and(&cube, &cylinder, 0.05).unwrap();
 
-    let poly = and.triangulation(0.01).to_polygon();
+    let poly = single(and).triangulation(0.01).to_polygon();
     let file = std::fs::File::create("punched-cube.obj").unwrap();
     obj::write(&poly, file).unwrap();
 }
@@ -132,7 +229,7 @@ fn adjacent_cubes_or() {
         result.is_some(),
         "Boolean OR of adjacent cubes should succeed"
     );
-    let solid = result.unwrap();
+    let solid = single(result.unwrap());
 
     // The result should be a single solid (one shell)
     assert_eq!(solid.boundaries().len(), 1);
