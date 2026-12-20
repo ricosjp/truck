@@ -18,6 +18,80 @@ fn parabola(
     Edge::new(v0, v1, curve)
 }
 
+fn square(min: f64, max: f64) -> Wire<Point3, BSplineCurve<Point3>> {
+    let [a, b, c, d] = [
+        Point3::new(min, min, 0.0),
+        Point3::new(max, min, 0.0),
+        Point3::new(max, max, 0.0),
+        Point3::new(min, max, 0.0),
+    ]
+    .map(Vertex::new);
+    wire![line(&a, &b), line(&b, &c), line(&c, &d), line(&d, &a)]
+}
+
+#[test]
+fn retraced_segment_and_thin_lens() {
+    let face = Face::new(
+        vec![square(0.0, 1.0)],
+        Plane::new(
+            Point3::origin(),
+            Point3::new(1.0, 0.0, 0.0),
+            Point3::new(0.0, 1.0, 0.0),
+        ),
+    );
+    let [a, b] = [Point3::origin(), Point3::new(1.0, 0.0, 0.0)].map(Vertex::new);
+    // The return path is a distinct edge with nonuniform speed along the same segment.
+    let retraced = wire![
+        line(&a, &b),
+        parabola(&a, &b, Point3::new(0.49, 0.0, 0.0)).inverse()
+    ];
+    let lens = wire![
+        line(&a, &b),
+        parabola(&a, &b, Point3::new(0.5, 0.001, 0.0)).inverse()
+    ];
+    let loops = [
+        BoundaryWire::new(retraced, ShapesOpStatus::And),
+        BoundaryWire::new(lens.clone(), ShapesOpStatus::Or),
+    ]
+    .into_iter()
+    .collect();
+    for tol in [TOL, 0.0001] {
+        let result = divide_one_face(&face, &loops, tol).unwrap();
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].1, ShapesOpStatus::Or);
+        assert_eq!(
+            result[0].0.absolute_boundaries(),
+            std::slice::from_ref(&lens)
+        );
+    }
+}
+
+#[test]
+fn keep_thin_frame_and_reject_unassigned_hole() {
+    let outer = square(0.0, 1.0);
+    let face = Face::new(
+        vec![outer.clone()],
+        Plane::new(
+            Point3::origin(),
+            Point3::new(1.0, 0.0, 0.0),
+            Point3::new(0.0, 1.0, 0.0),
+        ),
+    );
+    let divide = |hole| {
+        let loops = [
+            BoundaryWire::new(outer.clone(), ShapesOpStatus::Or),
+            BoundaryWire::new(hole, ShapesOpStatus::Unknown),
+        ]
+        .into_iter()
+        .collect();
+        divide_one_face(&face, &loops, TOL)
+    };
+    let result = divide(square(0.001, 0.999).inverse()).unwrap();
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].0.absolute_boundaries().len(), 2);
+    assert!(divide(square(2.0, 3.0).inverse()).is_none());
+}
+
 #[test]
 fn divide_plane_test() {
     let v = Vertex::news([

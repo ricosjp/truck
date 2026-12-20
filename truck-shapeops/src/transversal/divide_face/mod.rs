@@ -19,7 +19,7 @@ where
     S: Clone + SearchParameter<D2, Point = P>,
 {
     let surface = face.surface();
-    let pt = wire.front_vertex().unwrap().point();
+    let pt = wire.front_vertex()?.point();
     let p: Point2 = surface.search_parameter(pt, None, 100)?.into();
     let vec = wire.edge_iter().try_fold(vec![p], |mut vec, edge| {
         let poly = polys.entry(edge.id()).or_insert_with(|| {
@@ -42,6 +42,57 @@ where
     Some(PolylineCurve(vec))
 }
 
+// A coarse division can reduce both a thin lens and a retraced segment to A-B-A.
+// Force interior samples and refine each quarter at the kernel tolerance.
+fn refine_edge<C>(edge: &Edge<Point3, C>) -> PolylineCurve<Point3>
+where C: BoundedCurve<Point = Point3> + ParameterDivision1D<Point = Point3> {
+    let curve = edge.curve();
+    let (start, end) = curve.range_tuple();
+    let mut points = vec![curve.front()];
+    let mut t = start;
+    for u in [0.25, 0.5, 0.75, 1.0] {
+        let next = (1.0 - u) * start + u * end;
+        let (_, samples) = curve.parameter_division((t, next), TOLERANCE);
+        points.extend(samples.into_iter().skip(1));
+        t = next;
+    }
+    PolylineCurve(points)
+}
+
+// Project onto the chord so the two edges need not have the same parameterization.
+fn follows_segment<C>(edge: &Edge<Point3, C>, points: &[Point3]) -> bool {
+    let [first, interior @ .., last] = points else {
+        return false;
+    };
+    let a = edge.absolute_front().point();
+    let b = edge.absolute_back().point();
+    if a.near(&b) || !first.near2(&a) || !last.near2(&b) {
+        return false;
+    }
+    // Use the stricter near2 check for discarding geometry, independent of the
+    // requested tessellation tolerance. Endpoints can project just outside [0, 1].
+    let chord = b - a;
+    let mut previous = 0.0;
+    interior.iter().all(|&p| {
+        let t = (p - a).dot(chord) / chord.magnitude2();
+        let on_segment = (previous..=1.0).contains(&t) && p.near2(&(a + t * chord));
+        previous = t;
+        on_segment
+    })
+}
+
+// Closed two-edge wires share their endpoints, even when the edge IDs differ.
+fn retraces_segment<C>(
+    wire: &Wire<Point3, C>,
+    polys: &HashMap<EdgeID<C>, PolylineCurve<Point3>>,
+) -> bool {
+    wire.len() == 2
+        && wire.is_closed()
+        && wire
+            .iter()
+            .all(|edge| follows_segment(edge, &polys[&edge.id()]))
+}
+
 #[derive(Clone, Debug)]
 struct WireChunk<'a, C> {
     poly: PolylineCurve<Point2>,
@@ -61,11 +112,22 @@ where
     let (mut pre_faces, mut negative_wires) = (Vec::new(), Vec::new());
     let mut map = HashMap::default();
     loops.iter().try_for_each(|wire| {
-        let poly = create_parameter_boundary(face, wire, &mut map, tol)?;
+        let mut poly = create_parameter_boundary(face, wire, &mut map, tol)?;
+        if retraces_segment(wire, &map) && poly.front().near(&poly.back()) {
+            let mut refined = wire
+                .iter()
+                .map(|edge| (edge.id(), refine_edge(edge)))
+                .collect();
+            if retraces_segment(wire, &refined) {
+                // Never drop an unclassified boundary of the original face.
+                return (wire.status() != ShapesOpStatus::Unknown).then_some(());
+            }
+            poly = create_parameter_boundary(face, wire, &mut refined, TOLERANCE)?;
+        }
+        // Only the sign of the UV area determines the orientation.
         let area = poly.area();
-        if area.abs() < tol {
-            // eprintln!("Ignored small area loop: {:?}", area);
-            return Some(());
+        if !area.is_finite() || area == 0.0 {
+            return None;
         }
         match area > 0.0 {
             true => pre_faces.push(vec![WireChunk { poly, wire }]),
@@ -73,26 +135,17 @@ where
         }
         Some(())
     })?;
+    if pre_faces.is_empty() {
+        return None;
+    }
     negative_wires.into_iter().try_for_each(|chunk| {
         let pt = chunk.poly.front();
-        let idx = pre_faces.iter().position(|face| face[0].poly.include(pt));
-        if let Some(i) = idx {
-            let outer_area = pre_faces[i][0].poly.area();
-            let chunk_area = chunk.poly.area();
-            // access to the same area with opposite orientation
-            // if the sum of areas is zero, the face is canceled.
-            // This happens when an intersection loop exactly matches the face boundary.
-            if (outer_area + chunk_area).abs() < tol {
-                pre_faces[i].clear();
-            } else {
-                pre_faces[i].push(chunk);
-            }
-        }
+        let outer = pre_faces.iter_mut().find(|face| face[0].poly.include(pt))?;
+        outer.push(chunk);
         Some(())
     })?;
-    let vec: Vec<_> = pre_faces
+    pre_faces
         .into_iter()
-        .filter(|pre_face| !pre_face.is_empty())
         .map(|pre_face| {
             let surface = face.surface();
             let op = pre_face
@@ -106,14 +159,13 @@ where
                 .into_iter()
                 .map(|chunk| chunk.wire.deref().clone())
                 .collect();
-            let mut new_face = Face::debug_new(wires, surface);
+            let mut new_face = Face::try_new(wires, surface).ok()?;
             if !face.orientation() {
                 new_face.invert();
             }
-            (new_face, status)
+            Some((new_face, status))
         })
-        .collect();
-    Some(vec)
+        .collect()
 }
 
 pub fn divide_faces<C, S>(
