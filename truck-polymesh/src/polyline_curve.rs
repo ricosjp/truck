@@ -40,17 +40,11 @@ impl PolylineCurve<Point2> {
     /// assert!(!hexagon.include(p1));
     /// ```
     pub fn include(&self, c: Point2) -> bool {
-        if self.iter().any(|p| (*p - c).so_small()) {
-            return true;
-        }
         let t = 2.0 * std::f64::consts::PI * HashGen::hash1(c);
         let r = Vector2::new(f64::cos(t), f64::sin(t));
         self.iter()
             .circular_tuple_windows()
             .try_fold(0_i32, move |counter, (p0, p1)| {
-                if (*p0 - c).so_small() {
-                    return None;
-                } // Vertex check
                 let a = p0 - c;
                 let b = p1 - c;
                 let s0 = r.x * a.y - r.y * a.x; // v times a
@@ -68,7 +62,7 @@ impl PolylineCurve<Point2> {
                 }
             })
             .map(|counter| counter > 0)
-            .unwrap_or(true)
+            .unwrap_or(false)
     }
 }
 
@@ -129,9 +123,6 @@ pub fn include<'a>(
         .into_iter()
         .flat_map(|boundary| boundary.iter().circular_tuple_windows())
         .try_fold(0_i32, move |counter, (p0, p1)| {
-            if (*p0 - c).so_small() {
-                return None;
-            } // Vertex check
             let a = p0 - c;
             let b = p1 - c;
             let s0 = r.x * a.y - r.y * a.x; // v times a
@@ -149,9 +140,7 @@ pub fn include<'a>(
             }
         })
         .map(|counter| counter > 0)
-        // If the point is on the boundary, the winding number logic might return false (or be undefined).
-        // unique for truck: We treat the boundary as part of the domain (closed set).
-        .unwrap_or(true)
+        .unwrap_or(false)
 }
 
 impl<P> AsRef<Vec<P>> for PolylineCurve<P> {
