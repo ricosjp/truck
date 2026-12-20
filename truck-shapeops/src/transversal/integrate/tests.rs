@@ -9,6 +9,37 @@ fn cube(origin: Point3, size: f64) -> Solid {
 }
 
 #[test]
+fn disjoint_cubes() {
+    let a = cube(Point3::origin(), 1.0);
+    let b = cube(Point3::new(0.1, 0.1, 1.1), 1.0);
+    // The ray from (1, 1, 0) enters through the reversed bottom face of b
+    // and exits through its top face. The two crossings must cancel.
+    for (left, right) in [(&a, &b), (&b, &a)] {
+        let union = crate::or(left, right, 0.01).unwrap();
+        assert_eq!(union.boundaries().len(), 2);
+        for shell in union.boundaries() {
+            assert_near!(shell.triangulation(0.01).to_polygon().volume(), 1.0);
+        }
+        let common = crate::and(left, right, 0.01).unwrap();
+        assert!(common.boundaries().is_empty());
+    }
+}
+
+#[test]
+fn nested_cubes() {
+    let outer = cube(Point3::origin(), 1.0);
+    let inner = cube(Point3::new(0.25, 0.25, 0.25), 0.5);
+    for (left, right) in [(&outer, &inner), (&inner, &outer)] {
+        let union = crate::or(left, right, 0.01).unwrap();
+        let common = crate::and(left, right, 0.01).unwrap();
+        assert_eq!(union.boundaries().len(), 1);
+        assert_eq!(common.boundaries().len(), 1);
+        assert_near!(union.triangulation(0.01).to_polygon().volume(), 1.0);
+        assert_near!(common.triangulation(0.01).to_polygon().volume(), 0.125);
+    }
+}
+
+#[test]
 fn partial_face_contact_or_issue_57() {
     let a = cube(Point3::origin(), 1.0);
     let b = cube(Point3::new(0.1, 0.1, 1.0), 1.0);

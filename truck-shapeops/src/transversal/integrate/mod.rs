@@ -94,35 +94,30 @@ fn process_one_pair_of_shells<C: ShapeOpsCurve<S>, S: ShapeOpsSurface>(
     let mut cls1 = divide_face::divide_faces(&altshell1, &loops_store1, tol)?;
     cls1.integrate_by_component();
     let [mut and0, mut or0, unknown0] = cls0.and_or_unknown();
-    unknown0.into_iter().try_for_each(|face| {
-        let pt = face.boundaries()[0].vertex_iter().next().unwrap().point();
-        let dir = hash::take_one_unit(pt);
-        let count = poly_shell1.iter().try_fold(0, |count, face| {
-            let poly = face.surface()?;
-            Some(count + poly.signed_crossing_faces(pt, dir))
-        })?;
-        if count >= 1 {
-            and0.push(face);
-        } else {
-            or0.push(face);
-        }
-        Some(())
-    })?;
     let [mut and1, mut or1, unknown1] = cls1.and_or_unknown();
-    unknown1.into_iter().try_for_each(|face| {
-        let pt = face.boundaries()[0].vertex_iter().next().unwrap().point();
-        let dir = hash::take_one_unit(pt);
-        let count = poly_shell0.iter().try_fold(0, |count, face| {
-            let poly = face.surface()?;
-            Some(count + poly.signed_crossing_faces(pt, dir))
-        })?;
-        if count >= 1 {
-            and1.push(face);
-        } else {
-            or1.push(face);
+    for (unknown, other, inside, outside) in [
+        (unknown0, &poly_shell1, &mut and0, &mut or0),
+        (unknown1, &poly_shell0, &mut and1, &mut or1),
+    ] {
+        for face in unknown {
+            let pt = face.vertex_iter().next()?.point();
+            let dir = hash::take_one_unit(pt);
+            let count = other.iter().try_fold(0, |count, other_face| {
+                // Tessellation preserves the face orientation separately from the mesh.
+                let crossings = other_face.surface()?.signed_crossing_faces(pt, dir);
+                Some(if other_face.orientation() {
+                    count + crossings
+                } else {
+                    count - crossings
+                })
+            })?;
+            if count >= 1 {
+                inside.push(face);
+            } else {
+                outside.push(face);
+            }
         }
-        Some(())
-    })?;
+    }
     and0.append(&mut and1);
     or0.append(&mut or1);
     Some([
