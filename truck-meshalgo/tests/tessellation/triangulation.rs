@@ -165,3 +165,19 @@ fn robust_closed() {
         .remove_unused_attrs();
     assert_eq!(mesh.shell_condition(), ShellCondition::Closed);
 }
+
+#[test]
+fn robust_face_without_boundary_edges() {
+    let cube: Solid = {
+        let v = builder::vertex(Point3::origin());
+        let e = builder::tsweep(&v, Vector3::unit_x());
+        let f = builder::tsweep(&e, Vector3::unit_y());
+        builder::tsweep(&f, Vector3::unit_z())
+    };
+    let mut shell = cube.boundaries()[0].compress();
+    shell.faces[0].boundaries = vec![Vec::new()];
+
+    let meshed = shell.robust_triangulation(0.01);
+    assert!(meshed.faces[0].surface.is_none());
+    assert!(meshed.faces[1..].iter().all(|face| face.surface.is_some()));
+}
