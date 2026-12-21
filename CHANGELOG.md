@@ -4,7 +4,13 @@ The version is of the bottom crate `truck-rendimpl`.
 
 ## Unreleased
 
-- **Breaking** `truck_shapeops::and` and `or` now return `Option<Vec<Solid>>` (`Solid[] | undefined` in JavaScript). Each connected component keeps its cavities. An empty result is `Some(vec![])`.
+- **Breaking** `truck_shapeops::and` and `truck_shapeops::or` now return `Option<Vec<Solid>>` instead of `Option<Solid>`. The JavaScript bindings now return `Solid[] | undefined`.
+  - Each connected component is a separate solid. Cavities stay with the solid that encloses them.
+  - An empty result is `Some(vec![])` (`[]` in JavaScript). Failure returns `None` (`undefined` in JavaScript).
+- Improve unions of solids that share part of a planar face ([#57](https://github.com/ricosjp/truck/issues/57), [PR #110](https://github.com/ricosjp/truck/pull/110)). Some coplanar configurations still return `None`.
+- Fix a panic on empty inputs and incorrect results for disjoint solids and inverted shells.
+- Preserve small intersections when removing degenerate loops during face division.
+- Fix cuts through cavities by assigning each hole to its innermost enclosing boundary.
 - Upgrade `cargo-doc`.
 - Fix some bugs reported on GitHub.
 - Remove `compression` feature from `vtkio`.
