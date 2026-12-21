@@ -125,18 +125,25 @@ impl IncludeCurve<NurbsCurve<Vector4>> for Sphere {
 }
 
 impl ParameterDivision2D for Sphere {
+    /// The division is closed-form, so `tol` may be below `TOLERANCE`: a sphere scaled by a large
+    /// transform receives the chord tolerance divided by the scale, which falls below `TOLERANCE`.
+    ///
+    /// # Panics
+    ///
+    /// `tol` divided by the radius must be no less than `f64::EPSILON`, below which
+    /// `1.0 - tol / radius` rounds to `1.0`.
     #[inline(always)]
     fn parameter_division(
         &self,
         (urange, vrange): ((f64, f64), (f64, f64)),
         tol: f64,
     ) -> (Vec<f64>, Vec<f64>) {
-        nonpositive_tolerance!(tol);
-        assert!(
-            tol < self.radius,
-            "Tolerance is larger than the radius of sphere."
-        );
-        let delta = 2.0 * f64::acos(1.0 - tol / self.radius);
+        assert!(self.radius > 0.0, "Sphere radius must be positive.");
+        let relative_tol = tol / self.radius;
+        nonpositive_tolerance!(relative_tol, f64::EPSILON);
+        // Cap the angular step at a half turn for tolerances at or above the radius.
+        let relative_tol = f64::min(relative_tol, 1.0);
+        let delta = 2.0 * f64::acos(1.0 - relative_tol);
         let u_div = 1 + ((urange.1 - urange.0) / delta).floor() as usize;
         let v_div = 1 + ((vrange.1 - vrange.0) / delta).floor() as usize;
         (
