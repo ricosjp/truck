@@ -17,7 +17,7 @@ default = []
 webgl = ["truck-platform/webgl"]
 
 [dependencies]
-itertools = "0.15.0"
+itertools = "0.16.0"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 image = "0.25.10"
 truck-platform = { version = "0.6.0", path = "../truck-platform" }
