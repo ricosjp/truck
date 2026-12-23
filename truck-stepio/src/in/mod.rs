@@ -21,6 +21,8 @@ pub mod convert;
 pub mod step_geometry;
 use step_geometry::*;
 
+pub mod healing;
+
 /// the exchange structure corresponds to a graph in STEP file
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Table {

@@ -1,7 +1,7 @@
 use ruststep::{
     ast::{DataSection, Name},
     primitive::Logical,
-    tables::PlaceHolder,
+    tables::{EntityTable, PlaceHolder},
 };
 use std::{collections::HashMap, str::FromStr};
 use truck_stepio::r#in::*;
@@ -717,4 +717,127 @@ Record { name: \"REPRESENTATION_CONTEXT\", parameter: List([String(\"2D SPACE\")
         ..Default::default()
     };
     assert_eq!(table, ans_table);
+}
+
+#[test]
+fn heal_axis2_placements_3d() {
+    use healing::{repair_axis2_placements_3d, PlacementError, PlacementReport};
+    use truck_geometry::prelude::{Matrix4, Vector4};
+
+    let data = DataSection::from_str(
+        "DATA;
+        #1 = CARTESIAN_POINT('',(1.,2.,3.));
+        #2 = DIRECTION('',(1.,0.,0.));
+        #3 = DIRECTION('',(0.,0.,3.));
+        #4 = DIRECTION('',(0.,0.,0.));
+        #5 = DIRECTION('',(0.,0.,-1.));
+        #6 = DIRECTION('',(1.E300,0.,0.));
+        #7 = DIRECTION('',(0.,1.E-300,0.));
+        #8 = DIRECTION('',(1.,1.E-8,0.));
+        #10 = AXIS2_PLACEMENT_3D('',#1,#2,$);
+        #11 = AXIS2_PLACEMENT_3D('',#1,#2,#2);
+        #12 = AXIS2_PLACEMENT_3D('',#1,#3,#5);
+        #13 = AXIS2_PLACEMENT_3D('',#1,$,#4);
+        #14 = AXIS2_PLACEMENT_3D('',#1,$,#2);
+        #15 = AXIS2_PLACEMENT_3D('',#1,#4,$);
+        #16 = AXIS2_PLACEMENT_3D('',#1,#3,#999);
+        #17 = AXIS2_PLACEMENT_3D('',#999,#2,$);
+        #18 = AXIS2_PLACEMENT_3D('',#1,#6,#7);
+        #19 = AXIS2_PLACEMENT_3D('',#1,#2,#8);
+        ENDSEC;",
+    )
+    .unwrap();
+    let mut table = Table::from_data_section(&data);
+    let before = table.clone();
+    let report = repair_axis2_placements_3d(&mut table);
+    assert_eq!(report.repaired, [10, 11, 12, 13, 18, 19]);
+    assert_eq!(
+        report.unresolved,
+        [
+            (15, PlacementError::InvalidAxis),
+            (16, PlacementError::InvalidReferenceDirection),
+            (17, PlacementError::InvalidLocation),
+        ]
+    );
+    assert_eq!(table.direction, before.direction);
+    for id in [14, 15, 16, 17] {
+        assert_eq!(
+            table.axis2_placement_3d[&id],
+            before.axis2_placement_3d[&id],
+        );
+    }
+    let matrix = |id| {
+        let placement = EntityTable::<Axis2Placement3dHolder>::get_owned(&table, id).unwrap();
+        Matrix4::from(&placement)
+    };
+    let identity_at_point = Matrix4::from_cols(
+        Vector4::unit_x(),
+        Vector4::unit_y(),
+        Vector4::unit_z(),
+        Vector4::new(1.0, 2.0, 3.0, 1.0),
+    );
+    let rotated_at_point = Matrix4::from_cols(
+        Vector4::unit_y(),
+        Vector4::unit_z(),
+        Vector4::unit_x(),
+        identity_at_point.w,
+    );
+    for id in [10, 11, 18, 19] {
+        assert_eq!(matrix(id), rotated_at_point);
+    }
+    for id in [12, 13, 14] {
+        assert_eq!(matrix(id), identity_at_point);
+    }
+    assert_eq!(
+        repair_axis2_placements_3d(&mut table),
+        PlacementReport {
+            repaired: Vec::new(),
+            unresolved: report.unresolved,
+        }
+    );
+}
+
+#[test]
+fn heal_conical_surface_angle_from_degrees() {
+    use healing::{convert_conical_surface_angle_from_degrees, ConicalAngleError};
+    use truck_geometry::prelude::ParametricSurface;
+
+    let data = DataSection::from_str(
+        "DATA;
+        #1 = CARTESIAN_POINT('',(0.,0.,0.));
+        #2 = AXIS2_PLACEMENT_3D('',#1,$,$);
+        #3 = CONICAL_SURFACE('',#2,2.,0.5);
+        #4 = CONICAL_SURFACE('',#2,2.,0.5);
+        #5 = CONICAL_SURFACE('',#2,2.,90.);
+        ENDSEC;",
+    )
+    .unwrap();
+    let mut table = Table::from_data_section(&data);
+    let before = table.clone();
+    assert_eq!(
+        convert_conical_surface_angle_from_degrees(&mut table, 3, 1.0),
+        Err(ConicalAngleError::UnexpectedAngle { actual: 0.5 })
+    );
+    assert_eq!(
+        convert_conical_surface_angle_from_degrees(&mut table, 5, 90.0),
+        Err(ConicalAngleError::InvalidDegrees)
+    );
+    assert_eq!(
+        convert_conical_surface_angle_from_degrees(&mut table, 99, 0.5),
+        Err(ConicalAngleError::MissingSurface)
+    );
+    assert_eq!(table, before);
+    assert_eq!(
+        convert_conical_surface_angle_from_degrees(&mut table, 3, 0.5),
+        Ok(true)
+    );
+    let cone = EntityTable::<ConicalSurfaceHolder>::get_owned(&table, 3).unwrap();
+    let geometry = step_geometry::ConicalSurface::from(&cone);
+    let expected_x = 2.0 + 0.5_f64.to_radians().tan();
+    assert!((geometry.subs(0.0, 1.0).x - expected_x).abs() < 1.0e-12);
+    assert_eq!(table.conical_surface[&4], before.conical_surface[&4]);
+    assert_eq!(
+        convert_conical_surface_angle_from_degrees(&mut table, 3, 0.5),
+        Ok(false)
+    );
 }
