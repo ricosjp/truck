@@ -4,6 +4,7 @@ The version is of the bottom crate `truck-rendimpl`.
 
 ## Unreleased
 
+- Add opt-in STEP placement and cone angle healing.
 - **Breaking** `truck_shapeops::and` and `truck_shapeops::or` now return `Option<Vec<Solid>>` instead of `Option<Solid>`. The JavaScript bindings now return `Solid[] | undefined`.
   - Each connected component is a separate solid. Cavities stay with the solid that encloses them.
   - An empty result is `Some(vec![])` (`[]` in JavaScript). Failure returns `None` (`undefined` in JavaScript).
