@@ -42,6 +42,10 @@ impl<P, C, S> FacesClassification<P, C, S> {
         let components = unknown.connected_components();
         for comp in components {
             let boundary = comp.extract_boundaries();
+            // A closed component untouched by the cut needs a point-in-solid test.
+            if boundary.is_empty() {
+                continue;
+            }
             if and_boundary
                 .iter()
                 .flatten()

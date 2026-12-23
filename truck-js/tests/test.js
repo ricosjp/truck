@@ -36,3 +36,19 @@ Deno.test("rseep torus", async () => {
   const readVec = await Deno.readFile("../resources/shape/torus.json");
   assertEquals(vec, readVec);
 });
+
+Deno.test("boolean operations return arrays of solids", async () => {
+  await init(Deno.readFile("./pkg/truck_js_bg.wasm"));
+  function cube(x) {
+    const v = Truck.vertex(x, 0, 0);
+    const e = Truck.tsweep(v.upcast(), [1, 0, 0]);
+    const f = Truck.tsweep(e, [0, 1, 0]);
+    return Truck.tsweep(f, [0, 0, 1]).into_solid();
+  }
+  const a = cube(0);
+  const b = cube(2);
+  assertEquals(Truck.and(a, b), []);
+  const union = Truck.or(a, b);
+  assertEquals(union.length, 2);
+  assertEquals(union.every((s) => s instanceof Truck.Solid), true);
+});
