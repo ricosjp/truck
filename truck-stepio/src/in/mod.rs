@@ -33,6 +33,7 @@ pub struct Table {
 
     // primitives
     pub cartesian_point: HashMap<u64, CartesianPointHolder>,
+    pub point_on_surface: HashMap<u64, PointOnSurfaceHolder>,
     pub direction: HashMap<u64, DirectionHolder>,
     pub vector: HashMap<u64, VectorHolder>,
     pub placement: HashMap<u64, PlacementHolder>,
@@ -74,6 +75,7 @@ pub struct Table {
     pub edge_curve: HashMap<u64, EdgeCurveHolder>,
     pub oriented_edge: HashMap<u64, OrientedEdgeHolder>,
     pub edge_loop: HashMap<u64, EdgeLoopHolder>,
+    pub vertex_loop: HashMap<u64, VertexLoopHolder>,
     pub face_bound: HashMap<u64, FaceBoundHolder>,
     pub face_surface: HashMap<u64, FaceSurfaceHolder>,
     pub oriented_face: HashMap<u64, OrientedFaceHolder>,
@@ -113,6 +115,10 @@ impl Table {
             EntityInstance::Simple { id, record } => match record.name.as_str() {
                 "CARTESIAN_POINT" => {
                     self.cartesian_point
+                        .insert(*id, Deserialize::deserialize(record)?);
+                }
+                "POINT_ON_SURFACE" => {
+                    self.point_on_surface
                         .insert(*id, Deserialize::deserialize(record)?);
                 }
                 "DIRECTION" => {
@@ -253,6 +259,10 @@ impl Table {
                 }
                 "EDGE_LOOP" => {
                     self.edge_loop
+                        .insert(*id, Deserialize::deserialize(record)?);
+                }
+                "VERTEX_LOOP" => {
+                    self.vertex_loop
                         .insert(*id, Deserialize::deserialize(record)?);
                 }
                 "FACE_BOUND" => {
@@ -864,6 +874,19 @@ impl From<&CartesianPoint> for Point3 {
             _ => Point3::new(pt[0], pt[1], pt[2]),
         }
     }
+}
+
+/// `point_on_surface`, used in point bounds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Holder)]
+#[holder(table = Table)]
+#[holder(field = point_on_surface)]
+#[holder(generate_deserialize)]
+pub struct PointOnSurface {
+    pub label: String,
+    #[holder(use_place_holder)]
+    pub basis_surface: SurfaceAny,
+    pub point_parameter_u: f64,
+    pub point_parameter_v: f64,
 }
 
 /// `direction`
@@ -2590,23 +2613,6 @@ pub struct OrientedEdge {
     pub orientation: bool,
 }
 
-impl OrientedEdgeHolder {
-    fn edge_element_holder(&self, table: &Table) -> Option<EdgeCurveHolder> {
-        match &self.edge_element {
-            PlaceHolder::Owned(holder) => Some(holder.clone()),
-            PlaceHolder::Ref(Name::Entity(idx)) => table.edge_curve.get(idx).cloned(),
-            _ => None,
-        }
-    }
-    fn edge_element_idx(&self) -> Option<u64> {
-        if let PlaceHolder::Ref(Name::Entity(idx)) = self.edge_element {
-            Some(idx)
-        } else {
-            None
-        }
-    }
-}
-
 /// `edge_loop`
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Holder)]
 #[holder(table = Table)]
@@ -2618,6 +2624,17 @@ pub struct EdgeLoop {
     pub edge_list: Vec<EdgeAny>,
 }
 
+/// `vertex_loop`
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Holder)]
+#[holder(table = Table)]
+#[holder(field = vertex_loop)]
+#[holder(generate_deserialize)]
+pub struct VertexLoop {
+    pub label: String,
+    #[holder(use_place_holder)]
+    pub loop_vertex: VertexPoint,
+}
+
 /// `face_bound`
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Holder)]
 #[holder(table = Table)]
@@ -2626,20 +2643,10 @@ pub struct EdgeLoop {
 /// `FACE_OUTER_BOUNDS` is also parsed to this struct.
 pub struct FaceBound {
     pub label: String,
-    // For now, we are going with the policy of accepting nothing but edgeloop.
+    // Shell conversion also recognizes references to vertex loops as point bounds.
     #[holder(use_place_holder)]
     pub bound: EdgeLoop,
     pub orientation: bool,
-}
-
-impl FaceBoundHolder {
-    fn bound_holder(&self, table: &Table) -> Option<EdgeLoopHolder> {
-        match &self.bound {
-            PlaceHolder::Owned(holder) => Some(holder.clone()),
-            PlaceHolder::Ref(Name::Entity(ref idx)) => table.edge_loop.get(idx).cloned(),
-            _ => None,
-        }
-    }
 }
 
 /// `face`
@@ -2669,19 +2676,6 @@ pub struct FaceSurface {
     pub same_sense: bool,
 }
 
-impl FaceSurfaceHolder {
-    fn bounds_holder<'a>(&'a self, table: &'a Table) -> Vec<Option<FaceBoundHolder>> {
-        self.bounds
-            .iter()
-            .map(|bound| match bound {
-                PlaceHolder::Owned(bound) => Some(bound.clone()),
-                PlaceHolder::Ref(Name::Entity(ref idx)) => table.face_bound.get(idx).cloned(),
-                _ => None,
-            })
-            .collect()
-    }
-}
-
 /// `oriented_face`
 ///
 /// `oriented_face` has duplicated information.
@@ -2697,16 +2691,6 @@ pub struct OrientedFace {
     pub orientation: bool,
 }
 
-impl OrientedFaceHolder {
-    fn face_element_holder(&self, table: &Table) -> Option<FaceSurfaceHolder> {
-        match &self.face_element {
-            PlaceHolder::Ref(Name::Entity(ref idx)) => table.face_surface.get(idx).cloned(),
-            PlaceHolder::Owned(x) => Some(x.clone()),
-            _ => None,
-        }
-    }
-}
-
 /// `shell`
 ///
 /// Includes `open_shell` and `closed_shell`.
@@ -2719,30 +2703,6 @@ pub struct Shell {
     pub label: String,
     #[holder(use_place_holder)]
     pub cfs_faces: Vec<FaceAny>,
-}
-
-impl ShellHolder {
-    fn cfs_faces_holder<'a>(
-        &'a self,
-        table: &'a Table,
-    ) -> impl Iterator<Item = Option<FaceAnyHolder>> + 'a {
-        self.cfs_faces.iter().map(|face| match face {
-            PlaceHolder::Owned(holder) => Some(holder.clone()),
-            PlaceHolder::Ref(Name::Entity(ref idx)) => table
-                .oriented_face
-                .get(idx)
-                .cloned()
-                .map(FaceAnyHolder::OrientedFace)
-                .or_else(|| {
-                    table
-                        .face_surface
-                        .get(idx)
-                        .cloned()
-                        .map(FaceAnyHolder::FaceSurface)
-                }),
-            _ => None,
-        })
-    }
 }
 
 /// `oriented_shell`

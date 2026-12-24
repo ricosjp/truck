@@ -1,186 +1,218 @@
 use super::*;
 use crate::common::PartAttrs;
 
-impl Table {
-    fn place_holder_edge_any_to_index_and_edge_curve(
-        &self,
-        edge: &PlaceHolder<EdgeAnyHolder>,
-    ) -> Option<(u64, EdgeCurveHolder)> {
-        use PlaceHolder::Ref;
-        let Ref(Name::Entity(ref idx)) = edge else {
-            return None;
-        };
-        self.oriented_edge
-            .get(idx)
-            .and_then(|oriented_edge| {
-                Some((
-                    oriented_edge.edge_element_idx()?,
-                    oriented_edge.edge_element_holder(self)?,
-                ))
-            })
-            .or_else(|| {
-                self.edge_curve
-                    .get(idx)
-                    .map(|edge_curve| (*idx, edge_curve.clone()))
-            })
-    }
-    fn face_any_to_orientation_and_face(
-        &self,
-        face: Option<FaceAnyHolder>,
-    ) -> Option<(bool, FaceSurfaceHolder)> {
-        match face? {
-            FaceAnyHolder::FaceSurface(face) => Some((true, face)),
-            FaceAnyHolder::OrientedFace(oriented_face) => {
-                let face_element = oriented_face.face_element_holder(self)?;
-                Some((oriented_face.orientation, face_element))
-            }
-        }
-    }
+struct ShellConverter<'a> {
+    table: &'a Table,
+    vertices: Vec<Point3>,
+    edges: Vec<CompressedEdge<Curve3D>>,
+    vertex_indices: HashMap<u64, usize>,
+    edge_indices: HashMap<u64, usize>,
+}
 
-    fn shell_vertices(&self, shell: &ShellHolder) -> (Vec<Point3>, HashMap<u64, usize>) {
-        use PlaceHolder::Ref;
-        let mut vidx_map = HashMap::<u64, usize>::new();
-        let vertex_to_point = |v: PlaceHolder<VertexPointHolder>| {
-            if let Ref(Name::Entity(ref idx)) = v {
-                if !vidx_map.contains_key(idx) {
-                    let len = vidx_map.len();
-                    vidx_map.insert(*idx, len);
-                    let p = EntityTable::<VertexPointHolder>::get_owned(self, *idx)
-                        .map_err(|e| eprintln!("{e}"))
-                        .ok()?;
-                    return Some(Point3::from(&p.vertex_geometry));
-                }
-            }
-            None
-        };
-        let vertices: Vec<Point3> = shell
-            .cfs_faces_holder(self)
-            .filter_map(move |face| self.face_any_to_orientation_and_face(face))
-            .flat_map(move |(_, face)| face.bounds_holder(self))
-            .filter_map(move |bound| bound?.bound_holder(self))
-            .flat_map(move |bound| bound.edge_list)
-            .filter_map(move |edge| self.place_holder_edge_any_to_index_and_edge_curve(&edge))
-            .flat_map(move |(_, edge)| [edge.edge_start, edge.edge_end])
-            .filter_map(vertex_to_point)
-            .collect();
-        (vertices, vidx_map)
-    }
-
-    fn shell_edges(
-        &self,
+impl<'a> ShellConverter<'a> {
+    fn convert(
+        table: &'a Table,
         shell: &ShellHolder,
-        vidx_map: &HashMap<u64, usize>,
-    ) -> (Vec<CompressedEdge<Curve3D>>, HashMap<u64, usize>) {
-        use PlaceHolder::Ref;
-        let mut eidx_map = HashMap::<u64, usize>::new();
-        let edge_curve_to_compressed_edge = |(idx, edge): (u64, EdgeCurveHolder)| {
-            if eidx_map.contains_key(&idx) {
-                return None;
-            }
-            let len = eidx_map.len();
-            eidx_map.insert(idx, len);
-            let edge_curve = edge
-                .clone()
-                .into_owned(self)
-                .map_err(|e| eprintln!("{e}"))
-                .ok()?;
-            let curve = edge_curve
-                .parse_curve3d()
-                .map_err(|e| eprintln!("{e}"))
-                .ok()?;
-            let Ref(Name::Entity(front_idx)) = edge.edge_start else {
-                return None;
-            };
-            let Ref(Name::Entity(back_idx)) = edge.edge_end else {
-                return None;
-            };
-            Some(CompressedEdge {
-                vertices: (*vidx_map.get(&front_idx)?, *vidx_map.get(&back_idx)?),
-                curve,
-            })
+    ) -> Result<CompressedShell<Point3, Curve3D, Surface>, StepConvertingError> {
+        let mut converter = Self {
+            table,
+            vertices: Vec::new(),
+            edges: Vec::new(),
+            vertex_indices: HashMap::new(),
+            edge_indices: HashMap::new(),
         };
-        let edges: Vec<CompressedEdge<Curve3D>> = shell
-            .cfs_faces_holder(self)
-            .filter_map(move |face| self.face_any_to_orientation_and_face(face))
-            .flat_map(move |(_, face)| face.bounds_holder(self))
-            .filter_map(move |bound| bound?.bound_holder(self))
-            .flat_map(move |bound| bound.edge_list)
-            .filter_map(move |edge| self.place_holder_edge_any_to_index_and_edge_curve(&edge))
-            .filter_map(edge_curve_to_compressed_edge)
-            .collect();
-        (edges, eidx_map)
-    }
-    fn face_bound_to_edges(
-        &self,
-        bound: FaceBoundHolder,
-        eidx_map: &HashMap<u64, usize>,
-    ) -> Option<Vec<CompressedEdgeIndex>> {
-        use PlaceHolder::Ref;
-        let ori = bound.orientation;
-        let bound = bound.bound_holder(self)?;
-        let mut edges: Vec<CompressedEdgeIndex> = bound
-            .edge_list
-            .into_iter()
-            .filter_map(|edge| {
-                let Ref(Name::Entity(ref idx)) = edge else {
-                    return None;
-                };
-                let edge_idx = if let Some(oriented_edge) = self.oriented_edge.get(idx) {
-                    CompressedEdgeIndex {
-                        index: *eidx_map.get(&oriented_edge.edge_element_idx()?)?,
-                        orientation: oriented_edge.orientation == ori,
-                    }
-                } else {
-                    CompressedEdgeIndex {
-                        index: *eidx_map.get(idx)?,
-                        orientation: ori,
-                    }
-                };
-                Some(edge_idx)
-            })
-            .collect();
-        if !ori {
-            edges.reverse();
-        }
-        Some(edges)
-    }
-
-    fn shell_faces(
-        &self,
-        shell: &ShellHolder,
-        eidx_map: &HashMap<u64, usize>,
-    ) -> Vec<CompressedFace<Surface>> {
-        shell
-            .cfs_faces_holder(self)
-            .filter_map(|face| self.face_any_to_orientation_and_face(face))
-            .filter_map(|(orientation, face)| {
-                let step_surface: SurfaceAny = face
-                    .face_geometry
-                    .clone()
-                    .into_owned(self)
-                    .map_err(|e| eprintln!("{e}"))
-                    .ok()?;
-                let mut surface = Surface::try_from(&step_surface)
-                    .map_err(|e| eprintln!("{e}"))
-                    .ok()?;
-                if !face.same_sense {
-                    surface.invert()
-                }
-                let boundaries: Vec<_> = face
-                    .bounds_holder(self)
-                    .into_iter()
-                    .filter_map(|bound| self.face_bound_to_edges(bound?, eidx_map))
-                    .collect();
-                Some(CompressedFace {
-                    surface,
-                    boundaries,
-                    orientation,
+        let faces = shell
+            .cfs_faces
+            .iter()
+            .map(|face| {
+                converter.face(face).map_err(|error| match entity_id(face) {
+                    Some(id) => format!("failed to convert face #{id}: {error}").into(),
+                    None => error,
                 })
             })
-            .collect()
+            .collect::<Result<_, StepConvertingError>>()?;
+        Ok(CompressedShell {
+            vertices: converter.vertices,
+            edges: converter.edges,
+            faces,
+        })
     }
 
-    /// Constructs `CompressedShell` of `truck` from `Shell` in STEP file
+    fn face(
+        &mut self,
+        face: &PlaceHolder<FaceAnyHolder>,
+    ) -> Result<CompressedFace<Surface>, StepConvertingError> {
+        let (face, orientation) = resolve_face(self.table, face)?;
+        let step_surface = face.face_geometry.clone().into_owned(self.table)?;
+        let mut surface = Surface::try_from(&step_surface)?;
+        if !face.same_sense {
+            surface.invert();
+        }
+        let mut boundaries = Vec::with_capacity(face.bounds.len());
+        for bound in &face.bounds {
+            if let Some(edges) = self.boundary(bound)? {
+                boundaries.push(edges);
+            }
+        }
+        Ok(CompressedFace {
+            surface,
+            boundaries,
+            orientation,
+        })
+    }
+
+    fn boundary(
+        &mut self,
+        bound: &PlaceHolder<FaceBoundHolder>,
+    ) -> Result<Option<Vec<CompressedEdgeIndex>>, StepConvertingError> {
+        let bound = resolve_holder(bound, &self.table.face_bound, "face bound")?;
+        if let Some((id, vertex_loop)) = entity_id(&bound.bound).and_then(|id| {
+            self.table
+                .vertex_loop
+                .get(&id)
+                .map(|vertex_loop| (id, vertex_loop))
+        }) {
+            self.resolve_vertex_loop(vertex_loop)
+                .map_err(|error| format!("failed to resolve VERTEX_LOOP #{id}: {error}"))?;
+            // A point bound has no edge wire in a CompressedFace.
+            return Ok(None);
+        }
+        let edge_loop = resolve_holder(&bound.bound, &self.table.edge_loop, "face loop")?;
+        let mut edges = Vec::with_capacity(edge_loop.edge_list.len());
+        for edge in &edge_loop.edge_list {
+            let id = entity_id(edge).ok_or("expected a STEP edge ID in EDGE_LOOP")?;
+            let (edge_id, orientation) = match self.table.oriented_edge.get(&id) {
+                Some(edge) => {
+                    let edge_id = entity_id(&edge.edge_element).ok_or_else(|| {
+                        format!("expected an EDGE_CURVE reference in ORIENTED_EDGE #{id}")
+                    })?;
+                    (edge_id, edge.orientation == bound.orientation)
+                }
+                None => (id, bound.orientation),
+            };
+            let index = self
+                .edge_index(edge_id)
+                .map_err(|error| -> StepConvertingError {
+                    format!("failed to convert EDGE_CURVE #{edge_id}: {error}").into()
+                })?;
+            edges.push(CompressedEdgeIndex { index, orientation });
+        }
+        if !bound.orientation {
+            edges.reverse();
+        }
+        Ok(Some(edges))
+    }
+
+    fn resolve_vertex_loop(
+        &self,
+        vertex_loop: &VertexLoopHolder,
+    ) -> Result<(), StepConvertingError> {
+        let vertex = resolve_holder(
+            &vertex_loop.loop_vertex,
+            &self.table.vertex_point,
+            "VERTEX_POINT",
+        )?;
+        if let Some(point) =
+            entity_id(&vertex.vertex_geometry).and_then(|id| self.table.point_on_surface.get(&id))
+        {
+            point.basis_surface.clone().into_owned(self.table)?;
+        } else {
+            resolve_holder(
+                &vertex.vertex_geometry,
+                &self.table.cartesian_point,
+                "point",
+            )?;
+        }
+        Ok(())
+    }
+
+    fn edge_index(&mut self, id: u64) -> Result<usize, StepConvertingError> {
+        if let Some(&index) = self.edge_indices.get(&id) {
+            return Ok(index);
+        }
+        let edge = self.table.edge_curve.get(&id).ok_or("edge not found")?;
+        let start = self.vertex_index(&edge.edge_start)?;
+        let end = self.vertex_index(&edge.edge_end)?;
+        let curve = edge.clone().into_owned(self.table)?.parse_curve3d()?;
+
+        let index = self.edges.len();
+        self.edges.push(CompressedEdge {
+            vertices: (start, end),
+            curve,
+        });
+        self.edge_indices.insert(id, index);
+        Ok(index)
+    }
+
+    fn vertex_index(
+        &mut self,
+        vertex: &PlaceHolder<VertexPointHolder>,
+    ) -> Result<usize, StepConvertingError> {
+        let id = entity_id(vertex).ok_or("expected a VERTEX_POINT reference in EDGE_CURVE")?;
+        if let Some(&index) = self.vertex_indices.get(&id) {
+            return Ok(index);
+        }
+        let vertex = EntityTable::<VertexPointHolder>::get_owned(self.table, id)
+            .map_err(|error| format!("failed to convert VERTEX_POINT #{id}: {error}"))?;
+        let index = self.vertices.len();
+        self.vertices.push(Point3::from(&vertex.vertex_geometry));
+        self.vertex_indices.insert(id, index);
+        Ok(index)
+    }
+}
+
+fn entity_id<T>(placeholder: &PlaceHolder<T>) -> Option<u64> {
+    match placeholder {
+        PlaceHolder::Ref(Name::Entity(id)) => Some(*id),
+        _ => None,
+    }
+}
+
+fn resolve_holder<'a, T>(
+    placeholder: &'a PlaceHolder<T>,
+    entities: &'a HashMap<u64, T>,
+    kind: &str,
+) -> Result<&'a T, StepConvertingError> {
+    match placeholder {
+        PlaceHolder::Owned(holder) => Ok(holder),
+        PlaceHolder::Ref(Name::Entity(id)) => entities
+            .get(id)
+            .ok_or_else(|| format!("failed to resolve {kind} #{id}").into()),
+        PlaceHolder::Ref(name) => Err(format!("invalid {kind} reference {name:?}").into()),
+    }
+}
+
+fn resolve_face<'a>(
+    table: &'a Table,
+    face: &'a PlaceHolder<FaceAnyHolder>,
+) -> Result<(&'a FaceSurfaceHolder, bool), StepConvertingError> {
+    let oriented_face = match face {
+        PlaceHolder::Owned(FaceAnyHolder::FaceSurface(face)) => return Ok((face, true)),
+        PlaceHolder::Owned(FaceAnyHolder::OrientedFace(face)) => face,
+        PlaceHolder::Ref(Name::Entity(id)) => match table.oriented_face.get(id) {
+            Some(face) => face,
+            None => {
+                return table
+                    .face_surface
+                    .get(id)
+                    .map(|face| (face, true))
+                    .ok_or_else(|| format!("face #{id} not found").into());
+            }
+        },
+        PlaceHolder::Ref(name) => return Err(format!("invalid face reference {name:?}").into()),
+    };
+    let face = resolve_holder(
+        &oriented_face.face_element,
+        &table.face_surface,
+        "face surface",
+    )?;
+    Ok((face, oriented_face.orientation))
+}
+
+impl Table {
+    /// Constructs a `CompressedShell` from a STEP shell.
+    ///
+    /// Returns an error if an entity required by the shell cannot be resolved or converted.
     /// # Example
     /// ```
     /// use truck_stepio::r#in::{*, step_geometry::*};
@@ -220,7 +252,7 @@ impl Table {
             } else if let Some(oriented_shell) = self.oriented_shell.get(idx) {
                 res.push(self.to_compressed_shell(oriented_shell)?);
             } else {
-                return Err("failed to reference an element of `sbsm_boundary`".into());
+                return Err(format!("failed to resolve shell #{idx} in `sbsm_boundary`").into());
             }
         }
         Ok(res)
@@ -259,15 +291,18 @@ impl Table {
         } else if let Some(step_shell) = self.oriented_shell.get(outer_idx) {
             self.to_compressed_shell(step_shell)
         } else {
-            Err("failed to reference `solid.outer`".into())
+            Err(format!("failed to resolve shell #{outer_idx} in `solid.outer`").into())
         }?;
         let mut boundaries = vec![outer_shell];
         for shell in &solid.voids {
-            let PlaceHolder::Ref(Name::Entity(outer_idx)) = shell else {
+            let PlaceHolder::Ref(Name::Entity(void_idx)) = shell else {
                 return Err("failed to reference an element of `solid.voids`".into());
             };
-            let Some(oriented_shell) = self.oriented_shell.get(outer_idx) else {
-                return Err("failed to reference an element of `solid.voids`".into());
+            let Some(oriented_shell) = self.oriented_shell.get(void_idx) else {
+                return Err(format!(
+                    "failed to resolve oriented shell #{void_idx} in `solid.voids`"
+                )
+                .into());
             };
             boundaries.push(self.to_compressed_shell(oriented_shell)?);
         }
@@ -367,20 +402,17 @@ impl Table {
         let Some(sr) = self.shape_representation.get(sr_idx) else {
             return Err("failed to reference `shape_representation`".into());
         };
-        let Some(shape) = sr
+        let shape = sr
             .items
             .iter()
-            .map(|place_holder| {
-                if let &PlaceHolder::Ref(Name::Entity(item_idx)) = place_holder {
-                    ProductShape::try_from_index(item_idx, self).ok()
-                } else {
-                    None
-                }
+            .map(|item| -> Result<_, StepConvertingError> {
+                let id =
+                    entity_id(item).ok_or("expected a STEP ID in shape_representation.items")?;
+                ProductShape::try_from_index(id, self).map_err(|error| {
+                    format!("failed to convert representation item #{id}: {error}").into()
+                })
             })
-            .collect::<Option<Vec<_>>>()
-        else {
-            return Err("failed to reference an element of `shape_representation.items`".into());
-        };
+            .collect::<Result<Vec<_>, _>>()?;
 
         Ok(NodeEntity { shape, attrs })
     }
@@ -482,13 +514,7 @@ impl StepShell for ShellHolder {
         &self,
         table: &Table,
     ) -> Result<CompressedShell<Point3, Curve3D, Surface>, StepConvertingError> {
-        let (vertices, vidx_map) = table.shell_vertices(self);
-        let (edges, eidx_map) = table.shell_edges(self, &vidx_map);
-        Ok(CompressedShell {
-            vertices,
-            edges,
-            faces: table.shell_faces(self, &eidx_map),
-        })
+        ShellConverter::convert(table, self)
     }
 }
 
@@ -501,7 +527,7 @@ impl StepShell for OrientedShellHolder {
             return Err("failed to reference shell".into());
         };
         let Some(shell) = table.shell.get(idx) else {
-            return Err("failed to reference shell".into());
+            return Err(format!("failed to resolve oriented shell's element #{idx}").into());
         };
         let mut res = shell.to_compressed_shell(table)?;
         if !self.orientation {
