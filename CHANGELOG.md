@@ -4,6 +4,7 @@ The version is of the bottom crate `truck-rendimpl`.
 
 ## Unreleased
 
+- Return a STEP conversion error when a shell requires a missing or unsupported entity, and assign indices only to converted vertices and edges ([#133](https://github.com/ricosjp/truck/issues/133)).
 - Add opt-in STEP placement and cone angle healing.
 - **Breaking** `truck_shapeops::and` and `truck_shapeops::or` now return `Option<Vec<Solid>>` instead of `Option<Solid>`. The JavaScript bindings now return `Solid[] | undefined`.
   - Each connected component is a separate solid. Cavities stay with the solid that encloses them.
