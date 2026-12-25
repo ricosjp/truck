@@ -250,11 +250,13 @@ impl PolyBoundaryPiece {
         let (urange, vrange) = surface.try_range_tuple();
         let mut bdry3d: Vec<Point3> = wire
             .flat_map(|poly_edge| {
-                let n = poly_edge.len() - 1;
+                let n = poly_edge.len().saturating_sub(1);
                 poly_edge.into_iter().take(n)
             })
             .collect();
-        bdry3d.push(bdry3d[0]);
+        // A boundary without any edge cannot be closed: no polygon for this face.
+        let first = *bdry3d.first()?;
+        bdry3d.push(first);
         let mut previous = None;
         let mut vec = bdry3d
             .into_iter()
