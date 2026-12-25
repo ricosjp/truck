@@ -347,7 +347,7 @@ where C: ParameterDivision1D<Point = Point2> + BoundedCurve<Point = Point2>
         let n = f64::abs(k[0][0])
             .max(f64::abs(k[1][1]))
             .max(f64::abs(k[2][2]));
-        let (mut params, mut points) = self.entity.parameter_division(range, tol / n);
+        let (mut params, mut points) = self.entity.parameter_division(range, f64::max(tol / n, TOLERANCE));
         points
             .iter_mut()
             .for_each(|pt| *pt = a.transform_point(*pt));
@@ -381,7 +381,7 @@ where C: ParameterDivision1D<Point = Point3> + BoundedCurve<Point = Point3>
             .max(f64::abs(k[1][1]))
             .max(f64::abs(k[2][2]))
             / f64::abs(k[3][3]);
-        let (mut params, mut points) = self.entity.parameter_division(range, tol / n);
+        let (mut params, mut points) = self.entity.parameter_division(range, f64::max(tol / n, TOLERANCE));
         points
             .iter_mut()
             .for_each(|pt| *pt = a.transform_point(*pt));
@@ -412,7 +412,7 @@ impl<S: ParameterDivision2D> ParameterDivision2D for Processor<S, Matrix3> {
         let n = f64::abs(k[0][0])
             .max(f64::abs(k[1][1]))
             .max(f64::abs(k[2][2]));
-        let (udiv, vdiv) = self.entity.parameter_division(range, tol / n);
+        let (udiv, vdiv) = self.entity.parameter_division(range, f64::max(tol / n, TOLERANCE));
         match self.orientation {
             true => (udiv, vdiv),
             false => (vdiv, udiv),
@@ -438,7 +438,7 @@ impl<S: ParameterDivision2D> ParameterDivision2D for Processor<S, Matrix4> {
             .max(f64::abs(k[1][1]))
             .max(f64::abs(k[2][2]))
             / f64::abs(k[3][3]);
-        let (udiv, vdiv) = self.entity.parameter_division(range, tol / n);
+        let (udiv, vdiv) = self.entity.parameter_division(range, f64::max(tol / n, TOLERANCE));
         match self.orientation {
             true => (udiv, vdiv),
             false => (vdiv, udiv),

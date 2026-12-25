@@ -131,3 +131,12 @@ fn compatible_with_bspsurface(
 ) {
     exec_compatible_with_bspsurface(ycoords, mat, (u, v))?;
 }
+
+#[test]
+fn parameter_division_large_scale() {
+    let mut circle = Processor::new(UnitCircle::<Point3>::new());
+    circle.transform_by(Matrix4::from_scale(3500.0));
+    let (params, points) = circle.parameter_division((0.0, 1.0), 0.003);
+    assert_eq!(params.len(), points.len());
+    assert!(params.len() >= 2);
+}

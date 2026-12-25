@@ -132,10 +132,8 @@ impl ParameterDivision2D for Sphere {
         tol: f64,
     ) -> (Vec<f64>, Vec<f64>) {
         nonpositive_tolerance!(tol);
-        assert!(
-            tol < self.radius,
-            "Tolerance is larger than the radius of sphere."
-        );
+        // A sphere smaller than the tolerance gets the coarsest division instead of a panic.
+        let tol = f64::min(tol, 0.8 * self.radius);
         let delta = 2.0 * f64::acos(1.0 - tol / self.radius);
         let u_div = 1 + ((urange.1 - urange.0) / delta).floor() as usize;
         let v_div = 1 + ((vrange.1 - vrange.0) / delta).floor() as usize;
