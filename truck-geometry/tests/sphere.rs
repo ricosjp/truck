@@ -85,7 +85,19 @@ fn sphere_derivation_test() {
 
 #[test]
 fn parameter_division_small_sphere() {
+    let range = ((0.0, PI), (0.0, 2.0 * PI));
+    // A sphere smaller than the tolerance gets the same division as tol = 0.8 * radius.
     let sphere = Sphere::new(Point3::origin(), 0.005);
-    let (udiv, vdiv) = sphere.parameter_division(((0.0, PI), (0.0, 2.0 * PI)), 0.01);
-    assert!(udiv.len() >= 2 && vdiv.len() >= 2);
+    let coarse = sphere.parameter_division(range, 0.01);
+    assert_eq!(coarse, sphere.parameter_division(range, 0.8 * 0.005));
+    assert!(coarse.0.len() >= 2 && coarse.1.len() >= 2);
+    // Just below the radius, the tolerance is clamped in the same way.
+    assert_eq!(coarse, sphere.parameter_division(range, 0.0049));
+}
+
+#[test]
+fn parameter_division_large_sphere() {
+    let sphere = Sphere::new(Point3::origin(), 1.0e5);
+    let (udiv, vdiv) = sphere.parameter_division(((0.0, PI), (0.0, 2.0 * PI)), 0.003);
+    assert!(udiv.len() > 100 && vdiv.len() > 100);
 }

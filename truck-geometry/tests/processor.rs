@@ -134,9 +134,24 @@ fn compatible_with_bspsurface(
 
 #[test]
 fn parameter_division_large_scale() {
+    let radius = 1.0e5;
+    let tol = 0.003;
     let mut circle = Processor::new(UnitCircle::<Point3>::new());
-    circle.transform_by(Matrix4::from_scale(3500.0));
-    let (params, points) = circle.parameter_division((0.0, 1.0), 0.003);
+    circle.transform_by(Matrix4::from_scale(radius));
+    let (params, points) = circle.parameter_division((0.0, std::f64::consts::TAU), tol);
     assert_eq!(params.len(), points.len());
-    assert!(params.len() >= 2);
+    points.iter().for_each(|pt| {
+        assert!((pt.to_vec().magnitude() - radius).abs() < 1.0e-6 * radius);
+    });
+    // The chord deflection of every segment is within the tolerance.
+    points.windows(2).for_each(|w| {
+        let sagitta = radius - (radius * radius - (w[1] - w[0]).magnitude2() / 4.0).sqrt();
+        assert!(sagitta <= tol);
+    });
+
+    let mut circle = Processor::new(UnitCircle::<Point2>::new());
+    circle.transform_by(Matrix3::from_scale(radius));
+    let (params, points) = circle.parameter_division((0.0, std::f64::consts::TAU), tol);
+    assert_eq!(params.len(), points.len());
+    assert!(points.len() > 100);
 }

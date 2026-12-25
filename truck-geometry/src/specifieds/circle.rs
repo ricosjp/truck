@@ -1,6 +1,9 @@
 use super::*;
 use std::f64::consts::TAU;
 
+/// Minimum relative tolerance accepted by the closed-form divisions of circles and spheres.
+pub(super) const CLOSED_FORM_MIN_TOLERANCE: f64 = 1.0e-12;
+
 impl<P> UnitCircle<P> {
     /// constructor
     #[inline]
@@ -62,7 +65,9 @@ where UnitCircle<P>: ParametricCurve<Point = P>
 {
     type Point = P;
     fn parameter_division(&self, range: (f64, f64), tol: f64) -> (Vec<f64>, Vec<P>) {
-        nonpositive_tolerance!(tol);
+        // The division is closed-form, so it stays accurate far below `TOLERANCE`.
+        // `Processor` passes `tol / scale`, which is tiny for a large circle.
+        nonpositive_tolerance!(tol, CLOSED_FORM_MIN_TOLERANCE);
         let tol = f64::min(tol, 0.8);
         let delta = 2.0 * f64::acos(1.0 - tol);
         let n = 1 + ((range.1 - range.0) / delta) as usize;
