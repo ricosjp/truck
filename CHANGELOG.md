@@ -5,6 +5,7 @@ The version is of the bottom crate `truck-rendimpl`.
 ## Unreleased
 
 - Centralize Cargo dependencies in the workspace manifest
+- Fix a panic in `robust_triangulation` on a face boundary without edges; the face now has no polygon ([#145](https://github.com/ricosjp/truck/issues/145)).
 
 ### Latest `cargo upgrade`
 
