@@ -82,3 +82,10 @@ fn sphere_derivation_test() {
         }
     }
 }
+
+#[test]
+fn parameter_division_small_sphere() {
+    let sphere = Sphere::new(Point3::origin(), 0.005);
+    let (udiv, vdiv) = sphere.parameter_division(((0.0, PI), (0.0, 2.0 * PI)), 0.01);
+    assert!(udiv.len() >= 2 && vdiv.len() >= 2);
+}
