@@ -1,4 +1,5 @@
 use super::*;
+use super::circle::CLOSED_FORM_MIN_TOLERANCE;
 use std::f64::consts::PI;
 
 impl Sphere {
@@ -131,7 +132,11 @@ impl ParameterDivision2D for Sphere {
         (urange, vrange): ((f64, f64), (f64, f64)),
         tol: f64,
     ) -> (Vec<f64>, Vec<f64>) {
-        nonpositive_tolerance!(tol);
+        // The division is closed-form, so the tolerance relative to the radius may be tiny.
+        nonpositive_tolerance!(
+            tol / self.radius,
+            CLOSED_FORM_MIN_TOLERANCE
+        );
         // A sphere smaller than the tolerance gets the coarsest division instead of a panic.
         let tol = f64::min(tol, 0.8 * self.radius);
         let delta = 2.0 * f64::acos(1.0 - tol / self.radius);
