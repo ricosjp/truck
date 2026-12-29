@@ -114,6 +114,87 @@ pub(super) fn attach_plane(mut pts: Vec<Vec<Point3>>) -> Option<Plane> {
     Some(plane)
 }
 
+impl<T: Clone> GeometricMapping<T> for () {
+    #[inline]
+    fn mapping(self) -> impl Fn(&T) -> T { Clone::clone }
+}
+impl<T: Transformed<Matrix4>> GeometricMapping<T> for Matrix4 {
+    #[inline]
+    fn mapping(self) -> impl Fn(&T) -> T { move |t| t.transformed(self) }
+}
+impl<T> GeometricMapping<T> for fn(&T) -> T {
+    #[inline]
+    fn mapping(self) -> impl Fn(&T) -> T { self }
+}
+
+impl<T, H> Connector<T, H> for fn(&T, &T) -> H {
+    #[inline]
+    fn connector(self) -> impl Fn(&T, &T) -> H { self }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct LineConnector;
+
+impl<C> Connector<Point3, C> for LineConnector
+where Line<Point3>: ToSameGeometry<C>
+{
+    fn connector(self) -> impl Fn(&Point3, &Point3) -> C { |p, q| Line(*p, *q).to_same_geometry() }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ExtrudeConnector {
+    pub vector: Vector3,
+}
+
+impl<C, S> Connector<C, S> for ExtrudeConnector
+where
+    C: Clone,
+    ExtrudedCurve<C, Vector3>: ToSameGeometry<S>,
+{
+    fn connector(self) -> impl Fn(&C, &C) -> S {
+        move |curve0, _| ExtrudedCurve::by_extrusion(curve0.clone(), self.vector).to_same_geometry()
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ArcConnector {
+    pub origin: Point3,
+    pub axis: Vector3,
+    pub angle: Rad<f64>,
+}
+
+impl<C> Connector<Point3, C> for ArcConnector
+where Processor<TrimmedCurve<UnitCircle<Point3>>, Matrix4>: ToSameGeometry<C>
+{
+    fn connector(self) -> impl Fn(&Point3, &Point3) -> C {
+        let Self {
+            origin,
+            axis,
+            angle,
+        } = self;
+        move |p, _| circle_arc(*p, origin, axis, angle).to_same_geometry()
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RevoluteConnector {
+    pub origin: Point3,
+    pub axis: Vector3,
+}
+
+impl<C, S> Connector<C, S> for RevoluteConnector
+where
+    C: Clone,
+    RevolutedCurve<C>: ToSameGeometry<S>,
+{
+    fn connector(self) -> impl Fn(&C, &C) -> S {
+        let Self { origin, axis } = self;
+        move |curve, _| {
+            RevolutedCurve::by_revolution(curve.clone(), origin, axis).to_same_geometry()
+        }
+    }
+}
+
 #[cfg(test)]
 mod test_geom_impl {
     use super::*;
@@ -347,86 +428,5 @@ mod test_geom_impl {
             .for_each(|p| *p = trsf.transform_point(*p));
         let plane = attach_plane(multiple_boundary).unwrap();
         prop_assert_near!(plane.normal(), axis);
-    }
-}
-
-impl<T: Clone> GeometricMapping<T> for () {
-    #[inline]
-    fn mapping(self) -> impl Fn(&T) -> T { Clone::clone }
-}
-impl<T: Transformed<Matrix4>> GeometricMapping<T> for Matrix4 {
-    #[inline]
-    fn mapping(self) -> impl Fn(&T) -> T { move |t| t.transformed(self) }
-}
-impl<T> GeometricMapping<T> for fn(&T) -> T {
-    #[inline]
-    fn mapping(self) -> impl Fn(&T) -> T { self }
-}
-
-impl<T, H> Connector<T, H> for fn(&T, &T) -> H {
-    #[inline]
-    fn connector(self) -> impl Fn(&T, &T) -> H { self }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct LineConnector;
-
-impl<C> Connector<Point3, C> for LineConnector
-where Line<Point3>: ToSameGeometry<C>
-{
-    fn connector(self) -> impl Fn(&Point3, &Point3) -> C { |p, q| Line(*p, *q).to_same_geometry() }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct ExtrudeConnector {
-    pub vector: Vector3,
-}
-
-impl<C, S> Connector<C, S> for ExtrudeConnector
-where
-    C: Clone,
-    ExtrudedCurve<C, Vector3>: ToSameGeometry<S>,
-{
-    fn connector(self) -> impl Fn(&C, &C) -> S {
-        move |curve0, _| ExtrudedCurve::by_extrusion(curve0.clone(), self.vector).to_same_geometry()
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct ArcConnector {
-    pub origin: Point3,
-    pub axis: Vector3,
-    pub angle: Rad<f64>,
-}
-
-impl<C> Connector<Point3, C> for ArcConnector
-where Processor<TrimmedCurve<UnitCircle<Point3>>, Matrix4>: ToSameGeometry<C>
-{
-    fn connector(self) -> impl Fn(&Point3, &Point3) -> C {
-        let Self {
-            origin,
-            axis,
-            angle,
-        } = self;
-        move |p, _| circle_arc(*p, origin, axis, angle).to_same_geometry()
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct RevoluteConnector {
-    pub origin: Point3,
-    pub axis: Vector3,
-}
-
-impl<C, S> Connector<C, S> for RevoluteConnector
-where
-    C: Clone,
-    RevolutedCurve<C>: ToSameGeometry<S>,
-{
-    fn connector(self) -> impl Fn(&C, &C) -> S {
-        let Self { origin, axis } = self;
-        move |curve, _| {
-            RevolutedCurve::by_revolution(curve.clone(), origin, axis).to_same_geometry()
-        }
     }
 }
