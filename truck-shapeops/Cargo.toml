@@ -3,13 +3,8 @@ name = "truck-shapeops"
 version = "0.4.0"
 edition = "2021"
 description = "Provides boolean operations to Solid"
-homepage = "https://github.com/ricosjp/truck"
 repository = "https://github.com/ricosjp/truck"
 license = "Apache-2.0"
-
-[features]
-default = ["step-test"]
-step-test = ["truck-stepio"]
 
 [dependencies]
 derive_more = { version = "2.1.1", features = ["full"] }
@@ -21,12 +16,12 @@ truck-topology = { version = "0.6.0", path = "../truck-topology" }
 truck-meshalgo = { version = "0.4.0", path = "../truck-meshalgo" }
 
 truck-geotrait = { version = "0.4.0", path = "../truck-geotrait" }
-truck-stepio = { version = "0.3.0", path = "../truck-stepio", optional = true }
 
 [dev-dependencies]
 rand = "0.10.5"
 serde_json = "1.0.157"
 truck-modeling = { path = "../truck-modeling" }
+truck-stepio = { path = "../truck-stepio" }
 proptest = { version = "1.12.0", features = ["attr-macro"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]

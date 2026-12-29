@@ -1,10 +1,8 @@
 [package]
 name = "truck-js"
 version = "0.2.0"
-authors = ["Yoshinori Tanimura <tanimura@ricos.co.jp>"]
 edition = "2021"
 description = "Javascript wrapper for truck"
-homepage = "https://github.com/ricosjp/truck"
 repository = "https://github.com/ricosjp/truck"
 license = "Apache-2.0"
 

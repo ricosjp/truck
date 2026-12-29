@@ -3,7 +3,6 @@ name = "truck-derivers"
 version = "0.1.0"
 edition = "2021"
 description = "Derive macros generating an impl of the geometric traits."
-homepage = "https://github.com/ricosjp/truck"
 repository = "https://github.com/ricosjp/truck"
 license = "Apache-2.0"
 
