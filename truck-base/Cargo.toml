@@ -1,6 +1,6 @@
 [package]
 name = "truck-base"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "Basic structs and traits: importing cgmath, curve and surface traits, tolerance, etc..."
 repository = "https://github.com/ricosjp/truck"

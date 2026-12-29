@@ -1,6 +1,6 @@
 [package]
 name = "truck-platform"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 description = "graphic utility library based on wgpu"
 repository = "https://github.com/ricosjp/truck"
@@ -18,7 +18,7 @@ bytemuck = { version = "1.25.2", features = ["derive"] }
 derive_more = { version = "2.1.1", features = ["full"] }
 futures-intrusive = "0.5.0"
 rustc-hash = "2.1.5"
-truck-base = { version = "0.5.0", path = "../truck-base" }
+truck-base = { version = "0.6.0", path = "../truck-base" }
 wgpu = "31.0.1"
 winit = "0.30.13"
 

@@ -11,7 +11,7 @@ pub trait Topology {
     /// The complexity increases in proportion to the number of edges.
     ///
     /// Examples for each condition can be found on the page of
-    /// [`ShellCondition`](https://docs.rs/truck-topology/0.2.0/truck_topology/shell/enum.ShellCondition.html).
+    /// [`ShellCondition`].
     fn shell_condition(&self) -> ShellCondition;
 }
 
