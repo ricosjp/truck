@@ -7,6 +7,24 @@ use std::{collections::HashMap, str::FromStr};
 use truck_stepio::r#in::*;
 
 #[test]
+fn empty_lists_and_escaped_apostrophes() {
+    let table = Table::from_step(
+        "ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('Shape Data'), '2;1');
+FILE_NAME('part.step', '2026-01-01T00:00:00', (), (), '', '', '');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));
+ENDSEC;
+DATA;
+#1 = CARTESIAN_POINT('O''Brien', (1.0, 2.0, 3.0));
+ENDSEC;
+END-ISO-10303-21;",
+    )
+    .unwrap();
+    assert_eq!(table.cartesian_point[&1].label, "O'Brien");
+}
+
+#[test]
 fn read() {
     let data_section = DataSection::from_str(
         "DATA;

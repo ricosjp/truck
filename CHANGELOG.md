@@ -50,6 +50,7 @@ The version is of the bottom crate `truck-rendimpl`.
   - `Mapped<T>` takes a single transformation. `Sweep`, `MultiSweep`, and `ClosedSweep` take transformation, connector, and output types as generic parameters. Use `GeometricMapping` and `Connector` for custom operations.
   - `Curve::IntersectionCurve` now stores a boxed `Curve` as its leader and two boxed surfaces. Remove uses of `Leader` and `Curve::to_bspline_leader`. Import `PolylineCurve` directly from `truck_polymesh`.
 - **Breaking** `truck-stepio`
+  - `truck_stepio::r#in::ruststep` now re-exports `ruststep` 0.5. Use this re-export or update direct dependencies to 0.5 when passing STEP entities to `Table`.
   - Replace `truck_stepio::r#in::alias` imports with `truck_stepio::r#in::step_geometry`. The variants of `step_geometry::Surface` now hold their values directly. Use `..Default::default()` in `Table` literals to initialize the new entity maps.
   - For a single model, replace `CompleteStepDisplay::new(model, header)` with `StepDisplay::new(header, StepDesign::from_model(model))`. The former `StepDisplay` for individual entities is now `StepDataDisplay`.
   - Replace `StepModels` and its `push_shell` and `push_solid` methods with `StepModel` and `StepDesign`. Collect shell references into one `StepModel` or use an assembly for multiple models.
@@ -89,6 +90,8 @@ The version is of the bottom crate `truck-rendimpl`.
 - Return an error from `Table::to_compressed_shell` when a required entity is missing or unsupported. Assign indices only to converted vertices and edges ([#133](https://github.com/ricosjp/truck/issues/133), [#147](https://github.com/ricosjp/truck/issues/147)).
   - Resolve `VERTEX_LOOP` point boundaries without creating an edge wire ([#144](https://github.com/ricosjp/truck/issues/144)).
 - Correct STEP import of parabolas and the parameter ranges of 3D hyperbolas ([#132](https://github.com/ricosjp/truck/issues/132)).
+- Accept empty lists (`()`) as STEP parameter values and decode doubled apostrophes in STEP strings with `ruststep` 0.5 ([ruststep PR #251](https://github.com/ricosjp/ruststep/pull/251)).
+- Fix compilation of `truck-stepio` with only the `in` feature enabled.
 - Write distinct STEP entity IDs for the two surfaces of an intersection curve ([PR #129](https://github.com/ricosjp/truck/pull/129)). Apply transforms when exporting cylinders and correct the STEP header description.
 - Fix the orientation of converted surfaces of revolution and curve containment checks on transformed surfaces of revolution ([#75](https://github.com/ricosjp/truck/issues/75)).
 - Fix circular arc construction and the trimming of consecutive corners in `truck-drafting`. Improve Newton iteration for 2D fillets and use nearest-parameter search at degenerate sharp corners.
