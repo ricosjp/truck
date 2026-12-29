@@ -1,11 +1,13 @@
 [package]
 name = "truck-derivers"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Derive macros generating an impl of the geometric traits."
-homepage = "https://github.com/ricosjp/truck"
+description = "Derive macros for the geometric traits in truck-geotrait"
 repository = "https://github.com/ricosjp/truck"
 license = "Apache-2.0"
+
+keywords = ["truck", "geometry", "derive", "proc-macro"]
+categories = ["graphics", "development-tools"]
 
 [lib]
 proc-macro = true

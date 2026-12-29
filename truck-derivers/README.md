@@ -6,5 +6,5 @@ The macros defined here are all called by `truck-geotrait`, so there is no need 
 To use the macros used in this crate, activate the feature `derive` in `truck-geotrait`.
 
 ```toml
-truck-geotrait = { version = "0.3.0", features = ["derive"] }
+truck-geotrait = { version = "0.5.0", features = ["derive"] }
 ```

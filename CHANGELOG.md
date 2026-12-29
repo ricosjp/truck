@@ -4,105 +4,116 @@ The version is of the bottom crate `truck-rendimpl`.
 
 ## Unreleased
 
-- Return a STEP conversion error when a shell requires a missing or unsupported entity, and assign indices only to converted vertices and edges ([#133](https://github.com/ricosjp/truck/issues/133)).
-- Add opt-in STEP placement and cone angle healing.
-- **Breaking** `truck_shapeops::and` and `truck_shapeops::or` now return `Option<Vec<Solid>>` instead of `Option<Solid>`. The JavaScript bindings now return `Solid[] | undefined`.
-  - Each connected component is a separate solid. Cavities stay with the solid that encloses them.
-  - An empty result is `Some(vec![])` (`[]` in JavaScript). Failure returns `None` (`undefined` in JavaScript).
-- Improve unions of solids that share part of a planar face ([#57](https://github.com/ricosjp/truck/issues/57), [PR #110](https://github.com/ricosjp/truck/pull/110)). Some coplanar configurations still return `None`.
-- Fix a panic on empty inputs and incorrect results for disjoint solids and inverted shells.
-- Preserve small intersections when removing degenerate loops during face division.
-- Fix cuts through cavities by assigning each hole to its innermost enclosing boundary.
-- Upgrade `cargo-doc`.
-- Fix some bugs reported on GitHub.
-- Remove `compression` feature from `vtkio`.
-- Improve `BSplineXXX::least_square`.
-- Add `BSplineXXX::least_square`.
-- Fix `corner_ops_all`.
-- Add `EdgeBlendSurface`.
-- Using `hint` of `UnitCircle::search_{nearest}_parameter`.
-- Add multi edge connectors in `truck-drafting::draw`.
-- Add a space after "solid" in STL ASCII format.
-- Fix `truck_geotrait::algo::surface::parameter_division`.
-- Make `MAX_DER_ORDER = 10`.
-- Fix `NormalField::subs, uder, vder`.
-- Update the deterministic hash function.
-- Implement `Offset` geometry.
-- Remove render object by `RenderID`.
-- Fix example pages for working on Mac.
-- Make all `proptest!` `#[property_test]`.
-- Fix and renewal tests in `truck-geotrait`.
-- Fix fillet's newton function.
-- Use `search_nearest_parameter` for fillet of degenerate sharp corner.
-- Fix bugs and add test for `draw::circle_arc`.
-- Implement `ToSameGeometry` for STEP 2D geometries.
-- Create 2D-handling crate `truck-drafting`.
-- Fix implementation of `ToSameGeometry<Surface>` for `RevolutedCurve<Curve3D>`. 
-- Add tangent-based constraint support to circular arc construction in `truck-modeling`
-- Add `BasisWindow` to simplify and centralize basis-function range handling.
-- Fix non intersect bboxes has invalid intersects.
-- Fix syntax error when reading binary STL > 8192b.
-- Fillet for a single edge.
-- Write assembly to step file.
-- In the README, we clarified that the subtitle is the origin of the name “truck,” and changed all instances of the term in the main text to `truck`.
-- Get more precise part attributions from `Product` and `NextAssemblyUsageOccurrence`.
-- Add the variable `division` to `truck_modeling::builder::rsweep`.
-- Renew DAG structure.
-- Fix spell and replace `Fn` to `FnMut`.
-- Read assembly from step file.
-- Implement assembly structure handler `truck-assembly`.
-- Downgrade `cargo` for `cargo doc`. cf: https://github.com/rust-lang/rust/issues/148431
-- Update docker container and `Makefile.toml` for `gpu-test`.
-- Update docker container `gpu-test`
-- Fix step output of `CylindricalSurface`.
-- Remove `Arc` from the members of `DeviceHandler`.
-- Implement `border_wires` for `Face`.
-- Implement `From` and `ToSameGeometry` from `ExtrudeCurve<Line<Point3>, Vector3>` to `Plane`.
-- Fix comparative phrasing.
-- Fix `SceneInfo` in `polygon.wgsl`.
-- Upgrade wgpu v26.
-- Approximation of `RbfSurface` by `ApproxFilletSurface`.
-- Align mesh aspects of general surfaces tessellation.
-- Refactoring: `intersection_curve` and `Homogeneous`.
-- Implement `CurveDers` and `SurfaceDers`.
-- Loosened `cut_random_test` requirements.
-- Higher order derivations.
-- Renew `Camera`.
-- Constant allocation for faster B-spline basis function.
-- New implementation for `search_parameter`.
-- Add `RbfSurface`.
-- Add `prop_assert_near` for `proptest` integration.
-- Primitives: rect, circle, and cuboid.
-- The zoom of the parallel camera has been made to work.
-- Minor change.
-- Fix some typos.
-- Saving memory of `put_together_same_attrs`.
-- Closed mesh with `robust_triangluation`.
-- Implement `Transformed<Matrix4>` for `PolygonMesh`.
-- Fix some step output.
-- `cargo upgrade -i`
-- Create `CYLINDRICAL_SURFACE` by `builder::rsweep`.
-- Step output for specified revoluted surface.
-- Remove `println` for debugging.
-- Generalize `truck_modeling::builder` for apply step parsed geometries.
-- Review of the specifications for `IntersectionCurve`.
-- Fix STEP header description.
-- Fix some typos.
-- Implement `BSplineCurve::interpole`.
-- Implement `search_intersection_parameter` between surface and curve.
-- Add macros: `wire` and `shell`.
-- Strict derivation and `search_parameter` of `IntersectionCurve`.
-- Prototyping for fillet surface with NURBS geometry.
-- Implement abstract newton method.
-- Minor correction of `double_projection`.
-- Update algorithm of `double_projection`.
-- More improve of `truck_geotrait::algo::surface::search_parameter`.
-- Simplify `truck_geotrait::algo::surface::search_parameter`.
-- Add the macro `truck_topology::prelude!`.
-
 ### Latest `cargo upgrade`
 
 2026-12-21
+
+## v0.7
+
+### Additional APIs
+
+- Add `truck-assembly` to represent assemblies as directed acyclic graphs with part attributes and instance transforms.
+  - Read STEP assemblies with `Table::step_assy` and write them with `StepDesign::new`.
+  - Read part and instance attributes from `PRODUCT` and `NEXT_ASSEMBLY_USAGE_OCCURRENCE`.
+- Add `truck-drafting` for 2D drawing, including polylines, circular arcs, Bézier curves, multi-edge connectors, fillets, and chamfers.
+- Add single-edge fillets in `truck-shapeops`. Each endpoint must have exactly three incident edges. Continuous fillets across multiple edges are not yet supported.
+- Add opt-in repairs in `truck_stepio::r#in::healing`. Apply them to the parsed table before converting a shell.
+  - `repair_axis2_placements_3d` repairs degenerate reference directions and normalizes axes. It uses global Y when the default global X is nearly parallel to the Z axis.
+  - `convert_conical_surface_angle_from_degrees` converts the semi-angle of a specified cone from degrees to radians.
+- Add `builder::vertices` and the `rect`, `circle`, and `cuboid` primitives to `truck-modeling`. `builder::circle_arc` now accepts a tangent at the start point or a point on the arc.
+- Add `Face::border_wires` to find shared boundaries between faces. Add the `prelude!`, `wire!`, and `shell!` macros to `truck-topology`.
+- Add `truck_base::newton::solve` for Newton iteration.
+- Add `truck_base::ders::{CurveDers, SurfaceDers}` to store derivatives up to order 10. Use `ders` on a curve or surface to compute them together. Add `cgmath_extend_traits::abs_ders` for derivatives of a vector's norm.
+- Add `prop_assert_near!` and `prop_assert_near2!` for approximate comparisons in property tests.
+- Add `ToSameGeometry` and the `SelfSameGeometry` derive macro. Supported conversions include 2D STEP geometry and conversion of an extruded line to a plane.
+- Add closest-point and intersection searches for pairs of curves in `truck_geotrait::algo::curve`. Use `algo::surface::search_intersection_parameter` for curve–surface intersections.
+- Add `PolynomialCurve` and `PolynomialSurface` under the `polynomial` feature of `truck-geotrait`.
+- Add `Plane::xy`, `Plane::yz`, and `Plane::zx` for the coordinate planes.
+- Add `Offset` and `NormalField` for offset geometry, `HomotopySurface` for linear interpolation between curves, and `EdgeBlendSurface` for smooth joins.
+- Add `RbfSurface`, `RbfContactCurve`, and `ApproxFilletSurface` for rolling-ball fillets.
+- Add `BSplineCurve::interpole` and `try_interpole` for interpolation, `quadratic_approximation` for curve approximation, and `least_square` for fitting B-spline curves and surfaces.
+- Add `TransformedAttributes` and implement `Transformed<Matrix4>` for `PolygonMesh`.
+- Add `Camera::parallel_view_fitting` and `Camera::perspective_view_fitting` to fit a set of points in the view.
+- Add `Scene::remove_object_by_id` and `Scene::remove_objects_by_ids` to remove render objects by `RenderID`.
+
+### Updated APIs
+
+- **Breaking** `truck-shapeops` and `truck-js`
+  - `truck_shapeops::and` and `truck_shapeops::or` now return `Option<Vec<Solid>>` instead of `Option<Solid>`. The JavaScript bindings now return `Solid[] | undefined`.
+  - Each connected component is a separate solid. Cavities stay with the solid that encloses them.
+  - An empty result is `Some(vec![])` (`[]` in JavaScript). Failure returns `None` (`undefined` in JavaScript).
+  - Custom `ShapeOpsCurve<S>` types must implement `From<IntersectionCurve<BSplineCurve<Point3>, S, S>>`. The intersection leader is now a B-spline.
+  - Remove the `step-test` and implicit `truck-stepio` features from `truck-shapeops`. `truck-stepio` is now a dev-dependency. The STEP import test runs even with `--no-default-features`.
+- **Breaking** `truck-modeling`
+  - Pass a final `division` argument to `builder::rsweep`, its JavaScript binding, and `builder::cone`. Use at least two divisions for a full revolution and at least one for a partial revolution.
+  - Builders now work with multiple geometry types, including geometry imported from STEP. Specify the result type when inference is ambiguous, e.g. `let edge: Edge = builder::line(&v0, &v1);`.
+  - `Mapped<T>` takes a single transformation. `Sweep`, `MultiSweep`, and `ClosedSweep` take transformation, connector, and output types as generic parameters. Use `GeometricMapping` and `Connector` for custom operations.
+  - `Curve::IntersectionCurve` now stores a boxed `Curve` as its leader and two boxed surfaces. Remove uses of `Leader` and `Curve::to_bspline_leader`. Import `PolylineCurve` directly from `truck_polymesh`.
+- **Breaking** `truck-stepio`
+  - `truck_stepio::r#in::ruststep` now re-exports `ruststep` 0.5. Use this re-export or update direct dependencies to 0.5 when passing STEP entities to `Table`.
+  - Replace `truck_stepio::r#in::alias` imports with `truck_stepio::r#in::step_geometry`. The variants of `step_geometry::Surface` now hold their values directly. Use `..Default::default()` in `Table` literals to initialize the new entity maps.
+  - For a single model, replace `CompleteStepDisplay::new(model, header)` with `StepDisplay::new(header, StepDesign::from_model(model))`. The former `StepDisplay` for individual entities is now `StepDataDisplay`.
+  - Replace `StepModels` and its `push_shell` and `push_solid` methods with `StepModel` and `StepDesign`. Collect shell references into one `StepModel` or use an assembly for multiple models.
+- **Breaking** `truck-base`
+  - Replace `Homogeneous<S>` bounds with `Homogeneous<Scalar = S>`.
+  - The `Homogeneous` methods `rat_der`, `rat_der2`, and `rat_cross_der` have been removed. Use the free functions in `cgmath_extend_traits` for rational derivatives. For example, replace `p.rat_der2(d1, d2)` with `rat_der(&[p, d1, d2])`. Use `multi_rat_der` for mixed derivatives and `rat_ders` or `multi_rat_ders` for all orders at once.
+  - Replace `V: TangentSpace<S, Space = P>` with `P: EuclideanSpace<Scalar = S, Diff = V>`.
+  - Implement `DIM` and `from_vec` for custom `ControlPoint` types. Both the point and its `Diff` must support indexing and mutable indexing by `usize`.
+  - Implement `dimension(self) -> usize` for custom `bounding_box::Bounded` types.
+- **Breaking** `truck-geotrait` and `truck-derivers`
+  - Implement `der_n` for `ParametricCurve` and `der_mn` for `ParametricSurface`. Both traits require `Vector: Zero + Copy`. The derive macros also generate these methods and `ders`. Bring `CurveDers` and `SurfaceDers` into scope when deriving the respective traits.
+  - The unit type `()` no longer implements the parametric and bounded curve and surface traits or `IncludeCurve<()>`.
+  - Replace `algo::surface::search_parameter2d` and `search_parameter3d` with `algo::surface::search_parameter`. Both it and `search_nearest_parameter` are generic over the point and surface types.
+- **Breaking** `truck-geometry`
+  - `KnotVec::bspline_basis_functions` and `try_bspline_basis_functions` now take `(degree, der_rank, t)` and produce a `BasisWindow`. Use rank zero for basis values and `to_full_array()` to recover the full vector.
+  - `IntersectionCurve<C, S0, S1>` accepts two different surface types. Replace `new_unchecked` with `IntersectionCurve::new(surface0, surface1, leader)` and pass the iteration limit to `search_triple`.
+  - Use `surface0_mut`, `surface1_mut`, and `leader_mut` to edit an intersection curve, or `destruct` to recover its parts. The old `editor`, `change_leader`, `tolerance`, and public `double_projection` APIs have been removed.
+  - Replace `Line::to_bspline` with `BSplineCurve::from(line)` and `Plane::into_bspline` with `BSplineSurface::from(plane)`. For `Plane::into_nurbs`, convert the resulting B-spline surface to `NurbsSurface<Vector4>`.
+  - Import `Invertible` to call `invert` on B-spline and NURBS curves. It now returns `()`. Import `ParametricSurface` to evaluate a NURBS surface and its derivatives.
+  - Rename `Processor::constract` to `Processor::contract`. Use `Processor::with_transform` to specify the initial transform.
+  - Handle the new `Error::GaussianEliminationFailure` variant in exhaustive matches.
+- **Breaking** `truck-meshalgo`
+  - Rename `WithPointCloud::collide_with_neiborhood_of` to `collide_with_neighborhood_of`.
+- **Breaking** `truck-platform`
+  - Replace `Camera::perspective_camera` and `Camera::parallel_camera` with a `Camera` configured via `matrix`, `method`, `near_clip`, and `far_clip`. Use `ProjectionMethod::perspective(fov)` or `ProjectionMethod::parallel(screen_size)` for `method`.
+  - Read `camera.method` in place of `camera.projection_type()`. Match on `ProjectionMethod` in place of `ProjectionType`.
+  - `truck_platform::wgpu` now re-exports version 31. Pass the adapter, device, and queue directly to `DeviceHandler::new`. The accessors return references to the underlying objects.
+- Support STEP output for surfaces of revolution, including `CYLINDRICAL_SURFACE` for lines swept about a parallel axis.
+- Use the parameter hint when searching for a point or its nearest point on `UnitCircle`.
+
+### Bug fix
+
+- Improve unions of solids that share part of a planar face ([#57](https://github.com/ricosjp/truck/issues/57), [PR #110](https://github.com/ricosjp/truck/pull/110)). Some coplanar configurations still return `None`.
+  - Fix a panic on empty inputs and incorrect results for disjoint solids and inverted shells.
+  - Preserve small intersections when removing degenerate loops during face division.
+  - Fix cuts through cavities by assigning each hole to its innermost enclosing boundary.
+- Return an error from `Table::to_compressed_shell` when a required entity is missing or unsupported. Assign indices only to converted vertices and edges ([#133](https://github.com/ricosjp/truck/issues/133), [#147](https://github.com/ricosjp/truck/issues/147)).
+  - Resolve `VERTEX_LOOP` point boundaries without creating an edge wire ([#144](https://github.com/ricosjp/truck/issues/144)).
+- Correct STEP import of parabolas and the parameter ranges of 3D hyperbolas ([#132](https://github.com/ricosjp/truck/issues/132)).
+- Accept empty lists (`()`) as STEP parameter values and decode doubled apostrophes in STEP strings with `ruststep` 0.5 ([ruststep PR #251](https://github.com/ricosjp/ruststep/pull/251)).
+- Fix compilation of `truck-stepio` with only the `in` feature enabled.
+- Write distinct STEP entity IDs for the two surfaces of an intersection curve ([PR #129](https://github.com/ricosjp/truck/pull/129)). Apply transforms when exporting cylinders and correct the STEP header description.
+- Fix the orientation of converted surfaces of revolution and curve containment checks on transformed surfaces of revolution ([#75](https://github.com/ricosjp/truck/issues/75)).
+- Fix circular arc construction and the trimming of consecutive corners in `truck-drafting`. Improve Newton iteration for 2D fillets and use nearest-parameter search at degenerate sharp corners.
+- Fix `NormalField` evaluation and its partial derivatives, and correct parameter subdivision when tessellating offset surfaces.
+- Check every dimension in `BoundingBox::is_empty` so that disjoint boxes have an empty intersection.
+- Fix reads of binary STL files larger than 8 KiB and write a space after `solid` in ASCII STL files.
+- Fix gaps in meshes produced by `robust_triangulation` when edges deviate from their supporting surfaces.
+- Fix parallel camera zoom in the viewers and the `SceneInfo` layout in the polygon shader.
+
+### Internal Improvements
+
+- Use inline storage for small B-spline basis windows. Reduce the work needed for least-squares fitting.
+- Refine surface parameter searches, double projection, and derivative evaluation on intersection curves.
+- Improve triangle aspect ratios on general surfaces and reduce memory use in `put_together_same_attrs`.
+- Migrate property tests to `#[property_test]` and expand geometry and STEP regression tests.
+
+### Misc
+
+- Update the deterministic hash function in `truck-base`. The same input may yield a different value than in v0.6.
+- Disable the `compression` feature of `vtkio`.
+- Update the GPU test container, build tasks, and documentation toolchain.
+- Fix the example pages on macOS and clarify the origin of the name `truck` in the README.
 
 ## v0.6
 

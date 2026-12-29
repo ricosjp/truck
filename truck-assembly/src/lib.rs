@@ -1,5 +1,12 @@
-//! Crate for handling assembly structures
+//! Represent CAD assemblies as directed acyclic graphs of reusable parts and subassemblies.
+//!
+//! In `assy::Assembly`, each node stores a shape and its attributes. Each edge
+//! places an instance of a part or subassembly with its own transform and attributes.
+//!
+//! For example, four wheels can share one shape while each wheel has a different
+//! placement. Use `Path::matrix` to compose the transforms along a path.
 
+#![cfg_attr(not(debug_assertions), deny(warnings))]
 #![deny(clippy::all, rust_2018_idioms)]
 #![warn(
     missing_docs,

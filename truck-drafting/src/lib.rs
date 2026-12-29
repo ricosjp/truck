@@ -1,4 +1,8 @@
-//! 2-dimensional drafting utilities based on truck geometry and topology.
+//! Build 2D CAD profiles with lines, circular arcs, Bézier curves, fillets, and chamfers.
+//!
+//! Use `draw` to construct edges and wires. Use `corner::fillet` to round a corner
+//! or `corner::chamfer` to bevel it. To treat every corner of a wire, use
+//! `corner::fillet_all` or `corner::chamfer_all`.
 
 #![cfg_attr(not(debug_assertions), deny(warnings))]
 #![deny(clippy::all, rust_2018_idioms)]

@@ -1509,7 +1509,6 @@ where S: SearchParameter<D2, Point = Point3> {
 }
 
 #[test]
-#[cfg(feature = "step-test")]
 fn step_import() {
     use truck_stepio::r#in::*;
     const STEP_DIRECTORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../resources/step/");
