@@ -2,6 +2,12 @@
 name = "truck-assembly"
 version = "0.1.0"
 edition = "2024"
+description = "CAD assemblies with reusable parts, instance transforms, and custom attributes"
+repository = "https://github.com/ricosjp/truck"
+license = "Apache-2.0"
+
+keywords = ["truck", "cad", "assembly", "dag", "graph"]
+categories = ["graphics", "data-structures"]
 
 [dependencies]
 rayon = "1.12.0"

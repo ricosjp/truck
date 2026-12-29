@@ -2,6 +2,12 @@
 name = "truck-drafting"
 version = "0.1.0"
 edition = "2024"
+description = "2D CAD drafting with lines, circular arcs, Bézier curves, fillets, and chamfers"
+repository = "https://github.com/ricosjp/truck"
+license = "Apache-2.0"
+
+keywords = ["truck", "cad", "2d", "geometry", "curves"]
+categories = ["graphics", "mathematics"]
 
 [dependencies]
 derive_more = { version = "2.1.1", features = ["full"] }
