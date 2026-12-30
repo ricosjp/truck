@@ -165,3 +165,27 @@ fn robust_closed() {
         .remove_unused_attrs();
     assert_eq!(mesh.shell_condition(), ShellCondition::Closed);
 }
+
+#[test]
+fn robust_triangulation_of_empty_boundary_gives_no_polygon() {
+    use truck_topology::compress::{CompressedEdgeIndex, CompressedFace, CompressedShell};
+    let plane = Plane::new(
+        Point3::origin(),
+        Point3::new(1.0, 0.0, 0.0),
+        Point3::new(0.0, 1.0, 0.0),
+    );
+    let shell = CompressedShell::<Point3, Curve, Surface> {
+        vertices: Vec::new(),
+        edges: Vec::new(),
+        faces: vec![CompressedFace {
+            boundaries: vec![vec![CompressedEdgeIndex {
+                index: 0,
+                orientation: true,
+            }]],
+            orientation: true,
+            surface: Surface::Plane(plane),
+        }],
+    };
+    let meshed = shell.robust_triangulation(0.01);
+    assert!(meshed.faces[0].surface.is_none());
+}
