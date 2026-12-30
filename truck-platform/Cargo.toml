@@ -14,30 +14,30 @@ default = []
 webgl = ["wgpu/webgl"]
 
 [dependencies]
-bytemuck = { version = "1.25.2", features = ["derive"] }
-derive_more = { version = "2.1.1", features = ["full"] }
-futures-intrusive = "0.5.0"
-rustc-hash = "2.1.5"
-truck-base = { version = "0.6.0", path = "../truck-base" }
-wgpu = "31.0.1"
-winit = "0.30.13"
+bytemuck = { workspace = true }
+derive_more = { workspace = true }
+futures-intrusive = { workspace = true }
+rustc-hash = { workspace = true }
+truck-base = { workspace = true }
+wgpu = { workspace = true }
+winit = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-web-time = "1.1.0"
+web-time = { workspace = true }
 
 [dev-dependencies]
-image = "0.25.10"
-rayon = "1.12.0"
-env_logger = "0.11.13"
-naga = { version = "31.0.1", features = ["wgsl-in"] }
-pollster = "1.0.3"
-log = "0.4.35"
+image = { workspace = true }
+rayon = { workspace = true }
+env_logger = { workspace = true }
+naga = { workspace = true }
+pollster = { workspace = true }
+log = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
-wasm-bindgen-futures = "0.4.80"
-console_error_panic_hook = "0.1.7"
-console_log = "1.1.0"
-gloo-utils = "0.3.1"
+wasm-bindgen-futures = { workspace = true }
+console_error_panic_hook = { workspace = true }
+console_log = { workspace = true }
+gloo-utils = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-proptest = { version = "1.12.0", features = ["attr-macro"] }
+proptest = { workspace = true }

@@ -13,7 +13,7 @@ categories = ["graphics", "development-tools"]
 proc-macro = true
 
 [dependencies]
-quote = "1.0.47"
-proc-macro2 = "1.0.107"
-syn = { version = "3.0.10", features = ["derive", "printing"] }
-proc-macro-error = "1.0.4"
+quote = { workspace = true }
+proc-macro2 = { workspace = true }
+syn = { workspace = true }
+proc-macro-error = { workspace = true }

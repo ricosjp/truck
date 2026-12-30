@@ -10,14 +10,14 @@ keywords = ["truck", "graphics"]
 categories = ["graphics"]
 
 [dependencies]
-serde = { version = "1.0.230", features = ["derive"] }
-rayon = "1.12.0"
-rustc-hash = "2.1.5"
-truck-base = { version = "0.6.0", path = "../truck-base" }
-truck-geotrait = { version = "0.5.0", path = "../truck-geotrait" }
-thiserror = "2.0.21"
-parking_lot = "0.13.0"
-rclite = { version = "0.4.2", optional = true }
+serde = { workspace = true }
+rayon = { workspace = true }
+rustc-hash = { workspace = true }
+truck-base = { workspace = true }
+truck-geotrait = { workspace = true }
+thiserror = { workspace = true }
+parking_lot = { workspace = true }
+rclite = { workspace = true, optional = true }
 
 [features]
 default = ["rclite"]

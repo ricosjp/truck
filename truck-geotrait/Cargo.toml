@@ -15,13 +15,13 @@ derive = ["truck-derivers"]
 polynomial = []
 
 [dependencies]
-truck-base = { version = "0.6.0", path = "../truck-base" }
-rand = "0.10.5"
-thiserror = "2.0.21"
-truck-derivers = { version = "0.2.0", path = "../truck-derivers", optional = true }
+truck-base = { workspace = true }
+rand = { workspace = true }
+thiserror = { workspace = true }
+truck-derivers = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom = { version = "0.4.4", features = ["wasm_js"] }
+getrandom = { workspace = true }
 
 [dev-dependencies]
-proptest = { version = "1.12.0", features = ["attr-macro"] }
+proptest = { workspace = true }
