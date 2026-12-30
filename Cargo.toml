@@ -20,5 +20,66 @@ members = [
 	"readme-generator",
 ]
 
+[workspace.dependencies]
+
+# External dependencies
+array-macro = "2.1.8"
+async-trait = "0.1.92"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+cgmath = { version = "0.18.0", features = ["serde"] }
+chrono = { version = "0.4.46", features = ["wasmbind"] }
+clap = { version = "4.6.10", features = ["derive"] }
+console_error_panic_hook = "0.1.7"
+console_log = "1.1.0"
+derive_more = { version = "2.1.1", features = ["full"] }
+env_logger = "0.11.13"
+espr-derive = "0.4.0"
+futures-intrusive = "0.5.0"
+getrandom = { version = "0.4.4", features = ["wasm_js"] }
+gloo = "0.13.0"
+gloo-utils = "0.3.1"
+image = "0.25.10"
+itertools = "0.16.0"
+js-sys = "0.3.107"
+log = "0.4.35"
+matext4cgmath = "0.1.0"
+naga = { version = "31.0.1", features = ["wgsl-in"] }
+parking_lot = "0.13.0"
+pollster = "1.0.3"
+proc-macro-error = "1.0.4"
+proc-macro2 = "1.0.107"
+proptest = { version = "1.12.0", features = ["attr-macro"] }
+quote = "1.0.47"
+rand = "0.10.5"
+rayon = "1.12.0"
+rclite = "0.4.2"
+rustc-hash = "2.1.5"
+ruststep = "0.5.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+spade = "2.15.1"
+syn = { version = "3.0.10", features = ["derive", "printing"] }
+thiserror = "2.0.21"
+vtkio = { version = "0.6.3", default-features = false, features = ["xml"] }
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+web-time = "1.1.0"
+wgpu = "31.0.1"
+winit = "0.30.13"
+
+# Internal crates
+truck-assembly = { version = "0.1.0", path = "truck-assembly" }
+truck-base = { version = "0.6.0", path = "truck-base" }
+truck-derivers = { version = "0.2.0", path = "truck-derivers" }
+truck-geometry = { version = "0.6.0", path = "truck-geometry" }
+truck-geotrait = { version = "0.5.0", path = "truck-geotrait" }
+truck-meshalgo = { version = "0.5.0", path = "truck-meshalgo" }
+truck-modeling = { version = "0.7.0", path = "truck-modeling" }
+truck-platform = { version = "0.7.0", path = "truck-platform" }
+truck-polymesh = { version = "0.7.0", path = "truck-polymesh" }
+truck-shapeops = { version = "0.5.0", path = "truck-shapeops" }
+truck-stepio = { version = "0.4.0", path = "truck-stepio" }
+truck-topology = { version = "0.7.0", path = "truck-topology" }
+
 [profile.release.package.truck-js]
 opt-level = "z"

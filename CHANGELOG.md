@@ -4,6 +4,8 @@ The version is of the bottom crate `truck-rendimpl`.
 
 ## Unreleased
 
+- Centralize Cargo dependencies in the workspace manifest
+
 ### Latest `cargo upgrade`
 
 2026-12-21

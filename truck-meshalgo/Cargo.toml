@@ -17,25 +17,25 @@ vtk = ["vtkio"]
 default = ["analyzers", "filters", "tessellation", "vtk"]
 
 [dependencies]
-derive_more = { version = "2.1.1", features = ["full"] }
-rustc-hash = "2.1.5"
-array-macro = "2.1.8"
-itertools = "0.16.0"
-spade = { version = "2.15.1", optional = true }
-truck-base = { version = "0.6.0", path = "../truck-base" }
-truck-geometry = { version = "0.6.0", path = "../truck-geometry" }
-truck-polymesh = { version = "0.7.0", path = "../truck-polymesh" }
-truck-topology = { version = "0.7.0", path = "../truck-topology" }
+derive_more = { workspace = true }
+rustc-hash = { workspace = true }
+array-macro = { workspace = true }
+itertools = { workspace = true }
+spade = { workspace = true, optional = true }
+truck-base = { workspace = true }
+truck-geometry = { workspace = true }
+truck-polymesh = { workspace = true }
+truck-topology = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rayon = "1.12.0"
-vtkio = { version = "0.6.3", default-features = false, features = ["xml"], optional = true }
+rayon = { workspace = true }
+vtkio = { workspace = true, optional = true }
 
 [dev-dependencies]
-rand = "0.10.5"
-serde_json = "1.0.157"
-proptest = { version = "1.12.0", features = ["attr-macro"] }
-truck-modeling = { version = "0.7.0", path = "../truck-modeling" }
+rand = { workspace = true }
+serde_json = { workspace = true }
+proptest = { workspace = true }
+truck-modeling = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
-getrandom = { version = "0.4.4", features = ["wasm_js"] }
+getrandom = { workspace = true }

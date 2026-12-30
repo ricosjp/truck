@@ -10,22 +10,23 @@ keywords = ["truck", "cad", "geometry", "boolean", "csg"]
 categories = ["graphics", "mathematics"]
 
 [dependencies]
-derive_more = { version = "2.1.1", features = ["full"] }
-rustc-hash = "2.1.5"
-itertools = "0.16.0"
-truck-base = { version = "0.6.0", path = "../truck-base" }
-truck-geometry = { version = "0.6.0", path = "../truck-geometry" }
-truck-topology = { version = "0.7.0", path = "../truck-topology" }
-truck-meshalgo = { version = "0.5.0", path = "../truck-meshalgo" }
-
-truck-geotrait = { version = "0.5.0", path = "../truck-geotrait" }
+derive_more = { workspace = true }
+rustc-hash = { workspace = true }
+itertools = { workspace = true }
+truck-base = { workspace = true }
+truck-geometry = { workspace = true }
+truck-geotrait = { workspace = true }
+truck-meshalgo = { workspace = true }
+truck-topology = { workspace = true }
 
 [dev-dependencies]
-rand = "0.10.5"
-serde_json = "1.0.157"
+proptest = { workspace = true }
+rand = { workspace = true }
+serde_json = { workspace = true }
+
+# Use paths only so Cargo omits these dev-dependencies when publishing.
 truck-modeling = { path = "../truck-modeling" }
 truck-stepio = { path = "../truck-stepio" }
-proptest = { version = "1.12.0", features = ["attr-macro"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
-getrandom = { version = "0.4.4", features = ["wasm_js"] }
+getrandom = { workspace = true }

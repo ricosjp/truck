@@ -11,11 +11,11 @@ categories = ["graphics"]
 exclude = ["examples/**/*.obj"]
 
 [dependencies]
-array-macro = "2.1.8"
-bytemuck = { version = "1.25.2", features = ["derive"] }
-itertools = "0.16.0"
-rustc-hash = "2.1.5"
-serde = { version = "1.0.230", features = ["derive"] }
-truck-base = { version = "0.6.0", path = "../truck-base" }
-truck-geotrait = { version = "0.5.0", path = "../truck-geotrait" }
-thiserror = "2.0.21"
+array-macro = { workspace = true }
+bytemuck = { workspace = true }
+itertools = { workspace = true }
+rustc-hash = { workspace = true }
+serde = { workspace = true }
+truck-base = { workspace = true }
+truck-geotrait = { workspace = true }
+thiserror = { workspace = true }
