@@ -5,6 +5,7 @@ The version is of the bottom crate `truck-rendimpl`.
 ## Unreleased
 
 - Centralize Cargo dependencies in the workspace manifest
+- Fix panics in `parameter_division` for a circle scaled so that the tolerance falls below `TOLERANCE` and for a sphere smaller than the tolerance ([#149](https://github.com/ricosjp/truck/issues/149)).
 
 ### Latest `cargo upgrade`
 
